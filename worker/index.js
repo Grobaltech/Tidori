@@ -160,6 +160,149 @@ async function authAdminRequest(env, path, method = "GET", body) {
   return payload;
 }
 
+
+function normaliseUgandanMobile(value) {
+  let digits = String(value || "").trim().replace(/[^0-9]/g, "");
+  if (digits.startsWith("256")) digits = digits.slice(3);
+  else if (digits.startsWith("0")) digits = digits.slice(1);
+  if (!/^[0-9]{9}$/.test(digits)) return null;
+  return `+256${digits}`;
+}
+
+async function requireSmsAdmin(request, env) {
+  const authorization = request.headers.get("authorization") || "";
+  const accessToken = authorization.match(/^Bearer\\s+(.+)$/i)?.[1];
+  if (!accessToken) return { error: json({ error: "Sign in as a Tidori administrator." }, 401) };
+  const authResponse = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
+  });
+  if (!authResponse.ok) return { error: json({ error: "Your session is invalid or has expired." }, 401) };
+  const authUser = await authResponse.json();
+  const profiles = await supabaseRequest(env, `profiles?select=role&id=eq.${encodeURIComponent(authUser.id)}&limit=1`);
+  if (!["admin", "super_admin"].includes(profiles?.[0]?.role)) {
+    return { error: json({ error: "Only Tidori administrators can access the SMS Centre." }, 403) };
+  }
+  return { user: authUser };
+}
+
+async function adminSmsApi(request, env) {
+  const missing = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"].filter(key => !env[key]);
+  if (missing.length) return json({ error: "SMS administration is not configured on the Worker.", missing }, 503);
+  const access = await requireSmsAdmin(request, env);
+  if (access.error) return access.error;
+
+  if (request.method === "GET") {
+    try {
+      const [recipients, history] = await Promise.all([
+        supabaseRequest(env, "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000"),
+        supabaseRequest(env, "sms_message_logs?select=id,recipient_phone,message,status,provider_status,provider_cost,error_message,created_at&order=created_at.desc&limit=100"),
+      ]);
+      const validRecipients = [...new Set((recipients || []).map(row => normaliseUgandanMobile(row.phone)).filter(Boolean))];
+      return json({
+        configured: Boolean(env.AT_API_KEY && env.AT_USERNAME),
+        environment: String(env.AT_ENV || "production").toLowerCase() === "sandbox" ? "sandbox" : "production",
+        senderIdConfigured: Boolean(env.AT_SENDER_ID),
+        optedInRecipients: validRecipients.length,
+        history: history || [],
+      });
+    } catch (error) {
+      return json({ error: error.message || "Could not load SMS Centre." }, 502);
+    }
+  }
+
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  const missingAt = ["AT_API_KEY", "AT_USERNAME"].filter(key => !env[key]);
+  if (missingAt.length) return json({
+    code: "SMS_PROVIDER_CONFIG_MISSING",
+    missing: missingAt,
+    error: "Africa's Talking is not fully configured. Add the missing Worker secrets before sending SMS.",
+  }, 503);
+
+  const input = await request.json().catch(() => null);
+  const message = clean(input?.message, 1000);
+  if (!message) return json({ error: "Enter a message before sending." }, 400);
+  if (message.length > 1000) return json({ error: "Messages must not exceed 1,000 characters." }, 400);
+
+  try {
+    const profiles = await supabaseRequest(env,
+      "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000"
+    );
+    const byPhone = new Map();
+    for (const profile of profiles || []) {
+      const phone = normaliseUgandanMobile(profile.phone);
+      if (phone && !byPhone.has(phone)) byPhone.set(phone, profile.id);
+    }
+    const recipients = [...byPhone.entries()].slice(0, 500);
+    if (!recipients.length) return json({ error: "There are no active members or leaders with a valid Ugandan number and SMS consent." }, 400);
+    if (!env.AT_API_KEY || !env.AT_USERNAME) return json({ error: "Africa's Talking credentials are missing." }, 503);
+
+    const endpoint = String(env.AT_ENV || "production").toLowerCase() === "sandbox"
+      ? "https://api.sandbox.africastalking.com/version1/messaging"
+      : "https://api.africastalking.com/version1/messaging";
+    let sent = 0;
+    let failed = 0;
+    const logs = [];
+    for (let offset = 0; offset < recipients.length; offset += 100) {
+      const batch = recipients.slice(offset, offset + 100);
+      const form = new URLSearchParams({
+        username: String(env.AT_USERNAME),
+        to: batch.map(([phone]) => phone).join(","),
+        message,
+      });
+      if (env.AT_SENDER_ID) form.set("from", String(env.AT_SENDER_ID));
+      let providerPayload = {};
+      let providerError = "";
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { apiKey: String(env.AT_API_KEY), accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+          body: form.toString(),
+        });
+        providerPayload = await response.json().catch(() => ({}));
+        if (!response.ok) providerError = providerPayload?.errorMessage || providerPayload?.message || `Africa's Talking returned HTTP ${response.status}.`;
+      } catch (error) {
+        providerError = error.message || "Could not reach Africa's Talking.";
+      }
+      const providerRecipients = Array.isArray(providerPayload?.SMSMessageData?.Recipients)
+        ? providerPayload.SMSMessageData.Recipients : [];
+      const responseByPhone = new Map(providerRecipients.map(row => [normaliseUgandanMobile(row.number), row]));
+      for (const [phone] of batch) {
+        const result = responseByPhone.get(phone);
+        const ok = !providerError && Number(result?.statusCode) === 101;
+        if (ok) sent += 1; else failed += 1;
+        logs.push({
+          sent_by: access.user.id,
+          recipient_phone: phone,
+          message,
+          status: ok ? "sent" : "failed",
+          provider: "africas_talking",
+          provider_message_id: result?.messageId || null,
+          provider_status: result?.status || (providerError ? "provider_error" : String(result?.statusCode || "no_recipient_result")),
+          provider_cost: result?.cost || null,
+          error_message: ok ? null : (providerError || result?.status || "Africa's Talking did not confirm this recipient."),
+          provider_response: { statusCode: result?.statusCode ?? null, status: result?.status ?? null },
+        });
+      }
+    }
+    await supabaseRequest(env, "sms_message_logs", {
+      method: "POST",
+      headers: { prefer: "return=minimal" },
+      body: JSON.stringify(logs),
+    });
+    return json({
+      success: true,
+      total: recipients.length,
+      sent,
+      failed,
+      capped: byPhone.size > recipients.length,
+      message: `SMS campaign processed: ${sent} accepted by Africa's Talking, ${failed} failed.`,
+    });
+  } catch (error) {
+    console.error("Tidori SMS campaign failed:", error);
+    return json({ error: error.message || "The SMS campaign could not be completed." }, 502);
+  }
+}
+
 async function adminUsers(request, env) {
   const missing = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"].filter((key) => !env[key]);
   if (missing.length) return json({ error: `Worker configuration missing: ${missing.join(", ")}`, missing }, 503);
@@ -1476,7 +1619,7 @@ export default {
       if (url.pathname === "/api/notifications/database-event" && request.method === "POST") {
         return await databasePushEvent(request, env);
       }
-      if (url.pathname === "/api/admin/users" && ["GET", "POST", "PATCH"].includes(request.method)) {
+      if (url.pathname === "/api/admin/sms" && ["GET", "POST"].includes(request.method)) {\n        return await adminSmsApi(request, env);\n      }\n      if (url.pathname === "/api/admin/users" && ["GET", "POST", "PATCH"].includes(request.method)) {
         return await adminUsers(request, env);
       }
       if (url.pathname === "/api/admin/pesapal/ipn" && ["GET", "POST"].includes(request.method)) {

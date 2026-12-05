@@ -236,7 +236,7 @@ async function adminSmsApi(request, env) {
     if (!recipients.length) return json({ error: "There are no active members or leaders with a valid Ugandan number and SMS consent." }, 400);
     if (!env.AT_API_KEY || !env.AT_USERNAME) return json({ error: "Africa's Talking credentials are missing." }, 503);
 
-    const endpoint = String(env.AT_ENV || "production").toLowerCase() === "sandbox"
+    const endpoint = String(env.AT_ENV || "sandbox").toLowerCase() !== "production"
       ? "https://api.sandbox.africastalking.com/version1/messaging"
       : "https://api.africastalking.com/version1/messaging";
     let sent = 0;

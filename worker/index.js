@@ -63,7 +63,7 @@ async function pesapalCall(env, path, token, body) {
   return data;
 }
 
-async function getPesapalIpnList(token) {
+async function getPesapalIpnList(env, token) {
   const response = await fetch(`${pesapalBase(env)}/api/URLSetup/GetIpnList`, {
     headers: { accept: "application/json", authorization: `Bearer ${token}` },
   });
@@ -75,7 +75,7 @@ async function getPesapalIpnList(token) {
 async function ensurePesapalIpn(env, token, origin) {
   const ipnUrl = `${origin}/api/payments/pesapal/ipn`;
   // Reuse an existing registration so retries/deployments never create duplicates.
-  const registered = await getPesapalIpnList(token);
+  const registered = await getPesapalIpnList(env, token);
   const existing = registered.find((item) =>
     String(item.url || "").replace(/\/$/, "") === ipnUrl.replace(/\/$/, "")
     && String(item.ipn_status ?? 1) !== "0"

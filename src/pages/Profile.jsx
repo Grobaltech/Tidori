@@ -14,7 +14,7 @@ const toProfileSlug = value => value
 
 const emptyProfile = {
   full_name: '', phone: '', photo_url: '', member_status: 'visitor', join_date: '',
-  small_group: '', ministry: '', areas_served: [], newsletter_opt_in: false,
+  small_group: '', ministry: '', areas_served: [], newsletter_opt_in: false, sms_opt_in: false, sms_opt_in_at: null,
   prayer_request_visibility: 'leaders', directory_opt_in: false,
   birthday_month: '', birthday_day: '', address: '', place_of_origin: {}, current_address: {},
 };
@@ -158,6 +158,8 @@ export default function Profile() {
         ministry: profile.ministry.trim() || null,
         areas_served: profile.areas_served,
         newsletter_opt_in: profile.newsletter_opt_in,
+        sms_opt_in: Boolean(profile.sms_opt_in),
+        sms_opt_in_at: profile.sms_opt_in ? (profile.sms_opt_in_at || new Date().toISOString()) : null,
         prayer_request_visibility: profile.prayer_request_visibility,
         directory_opt_in: profile.directory_opt_in,
         birthday_month: profile.birthday_month ? Number(profile.birthday_month) : null,
@@ -366,6 +368,7 @@ export default function Profile() {
           <section className="space-y-4">
             <h2 className="border-b border-gray-300 pb-2 text-xl font-semibold">Preferences</h2>
             <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={profile.newsletter_opt_in} onChange={e => change('newsletter_opt_in', e.target.checked)} /> I would like to receive the church newsletter.</label>
+            <div className="rounded-lg border border-gray-200 bg-white p-3"><label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1" checked={Boolean(profile.sms_opt_in)} onChange={e => change('sms_opt_in', e.target.checked)} /> <span><strong>Receive SMS updates from Tidori Ministries</strong><span className="mt-1 block text-xs font-normal text-gray-600">I agree to receive important church announcements and service updates by SMS on the mobile number saved in my profile. Standard network charges may apply. I can withdraw this consent at any time by unticking this option.</span></span></label></div>
             <label className="block text-sm font-semibold text-navy">Prayer-request visibility<select className="field mt-2" value={profile.prayer_request_visibility} onChange={e => change('prayer_request_visibility', e.target.value)}><option value="private">Only me</option><option value="leaders">Church leaders</option><option value="church">Church community</option></select></label>
             <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={profile.directory_opt_in} onChange={e => change('directory_opt_in', e.target.checked)} /> Include my basic details in the member directory (optional).</label>
           </section>

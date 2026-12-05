@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   FaBars, FaTimes, FaTachometerAlt, FaUsers, FaPrayingHands, FaCalendarAlt,
   FaHandsHelping, FaNewspaper, FaEnvelope, FaCog, FaSignOutAlt, FaChurch,
-  FaUserShield, FaChartLine, FaSearch, FaSyncAlt, FaInbox, FaUserCheck, FaBell, FaUserCircle, FaChevronDown
+  FaUserShield, FaChartLine, FaSearch, FaSyncAlt, FaInbox, FaUserCheck, FaBell, FaUserCircle, FaChevronDown, FaSms
 } from 'react-icons/fa';
 import { supabase, supabaseReady } from '../lib/supabase';
 import '../admin/admin-theme.css';
@@ -25,6 +25,7 @@ import MessagesPage from '../admin/pages/MessagesPage';
 import VolunteersPage from '../admin/pages/VolunteersPage';
 import NewsletterPage from '../admin/pages/NewsletterPage';
 import GivingPledgesPage from '../admin/pages/GivingPledgesPage';
+import SMSCenterPage from '../admin/SMSCenterPage';
 
 const sections = [
   { id: 'overview', label: 'Dashboard', icon: FaTachometerAlt },
@@ -38,6 +39,7 @@ const sections = [
   { id: 'outreach', label: 'Outreach', icon: FaHandsHelping },
   { id: 'content', label: 'Website CMS', icon: FaNewspaper },
   { id: 'messages', label: 'Messages', icon: FaEnvelope },
+  { id: 'sms', label: 'SMS Centre', icon: FaSms },
   { id: 'settings', label: 'Settings', icon: FaCog },
   { id: 'volunteers', label: 'Volunteers', icon: FaUserCheck },
   { id: 'team', label: 'Church team', icon: FaChurch },
@@ -57,6 +59,7 @@ const sectionSlugs = {
   outreach: 'outreach',
   content: 'website-content',
   messages: 'messages',
+  sms: 'sms-centre',
   settings: 'settings',
   volunteers: 'volunteers',
   team: 'church-team',
@@ -68,7 +71,7 @@ const sectionGroups = [
   { label: 'Overview', ids: ['overview'] },
   { label: 'People & Access', ids: ['users', 'access', 'members', 'team', 'volunteers'] },
   { label: 'Church Operations', ids: ['ministries', 'events', 'appointments', 'outreach'] },
-  { label: 'Communications', ids: ['messages', 'newsletter'] },
+  { label: 'Communications', ids: ['messages', 'newsletter', 'sms'] },
   { label: 'Finance', ids: ['finance', 'pledges'] },
   { label: 'Website & Settings', ids: ['content', 'settings'] },
 ];
@@ -211,7 +214,7 @@ export default function AdminDashboard() {
   const canOpen = (id) => isAdministrator || Boolean(profile?.permissions?.includes(modulePermission[id]));
   const visibleSections = useMemo(() => sections.filter(item => {
     if (item.id === 'appointments' || item.id === 'finance') return isAdministrator;
-    if (item.id === 'access') return isAdministrator;
+    if (item.id === 'access' || item.id === 'sms') return isAdministrator;
     if (item.id === 'users') return profile?.role === 'super_admin';
     if (item.id === 'overview') return isAdministrator || profile?.permissions?.includes('reports.view');
     return canOpen(item.id);
@@ -319,6 +322,7 @@ export default function AdminDashboard() {
             : activeSection === 'ministries' ? <MinistriesPage records={records} filteredRecords={filteredRecords} search={search} setSearch={setSearch} loadingData={loadingData} onSelectRecord={setSelectedRecord} tableConfig={tableConfig} formatValue={formatValue} />
             : activeSection === 'events' ? <EventsPage records={records} filteredRecords={filteredRecords} search={search} setSearch={setSearch} loadingData={loadingData} onSelectRecord={setSelectedRecord} tableConfig={tableConfig} formatValue={formatValue} />
             : activeSection === 'outreach' ? <OutreachPage records={records} filteredRecords={filteredRecords} search={search} setSearch={setSearch} loadingData={loadingData} onSelectRecord={setSelectedRecord} tableConfig={tableConfig} formatValue={formatValue} />
+            : activeSection === 'sms' ? <SMSCenterPage role={profile?.role} />
             : activeSection === 'messages' ? <MessagesPage records={records} filteredRecords={filteredRecords} search={search} setSearch={setSearch} loadingData={loadingData} onSelectRecord={setSelectedRecord} tableConfig={tableConfig} formatValue={formatValue} />
             : activeSection === 'volunteers' ? <VolunteersPage records={records} filteredRecords={filteredRecords} search={search} setSearch={setSearch} loadingData={loadingData} onSelectRecord={setSelectedRecord} tableConfig={tableConfig} formatValue={formatValue} />
             : activeSection === 'newsletter' ? <NewsletterPage records={records} filteredRecords={filteredRecords} search={search} setSearch={setSearch} loadingData={loadingData} onSelectRecord={setSelectedRecord} tableConfig={tableConfig} formatValue={formatValue} />

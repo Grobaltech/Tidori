@@ -165,13 +165,13 @@ function normaliseUgandanMobile(value) {
   let digits = String(value || "").trim().replace(/[^0-9]/g, "");
   if (digits.startsWith("256")) digits = digits.slice(3);
   else if (digits.startsWith("0")) digits = digits.slice(1);
-  if (!/^[0-9]{9}$/.test(digits)) return null;
+  if (!/^[37][0-9]{8}$/.test(digits)) return null;
   return `+256${digits}`;
 }
 
 async function requireSmsAdmin(request, env) {
   const authorization = request.headers.get("authorization") || "";
-  const accessToken = authorization.match(/^Bearer\\s+(.+)$/i)?.[1];
+  const accessToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
   if (!accessToken) return { error: json({ error: "Sign in as a Tidori administrator." }, 401) };
   const authResponse = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
     headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },

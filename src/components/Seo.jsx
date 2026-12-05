@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-const ORIGIN = 'https://tidoriministries.org';
+const ORIGIN = 'https://www.tidoriministries.org';
 const DEFAULT_IMAGE = `${ORIGIN}/img/grok_1793864104245.jpg`;
 
 function setMeta(selector, attribute, key, content) {

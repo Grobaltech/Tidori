@@ -128,7 +128,7 @@ async function adminPesapalIpn(request, env) {
       const registration = await ensurePesapalIpn(env, token, origin);
       return json({ configured: true, registered: true, url: ipnUrl, ipn: registration, message: "Pesapal IPN is registered and ready." });
     }
-    const registered = await getPesapalIpnList(token);
+    const registered = await getPesapalIpnList(env, token);
     const matching = registered.find(item => String(item.url || "").replace(/\/$/, "") === ipnUrl.replace(/\/$/, ""));
     return json({
       configured: true,
@@ -1378,7 +1378,7 @@ async function cloudflareTurnIceServers(env) {
   return payload.iceServers;
 }
 
-const SEO_ORIGIN = "https://tidoriministries.org";
+const SEO_ORIGIN = "https://www.tidoriministries.org";
 const SEO_STATIC_PATHS = ["/", "/about", "/outreach", "/events", "/blog", "/ministries", "/team", "/give", "/bursaries", "/volunteer", "/contact"];
 
 function xmlEscape(value) {

@@ -1,0 +1,105 @@
+import { useCallback, useEffect, useState } from 'react';
+import { supabase } from '../lib/supabase';
+
+export default function SMSCenterPage({ role }) {
+  const [message, setMessage] = useState('');
+  const [overview, setOverview] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const request = useCallback(async (method = 'GET', body) => {
+    const { data, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
+    const token = data.session?.access_token;
+    if (!token) throw new Error('Your session has expired. Sign in again.');
+    const response = await fetch('/api/admin/sms', {
+      method,
+      headers: { authorization: 'Bearer ' + token, ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      cache: 'no-store',
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const missing = Array.isArray(payload.missing) ? ' Missing Worker secrets: ' + payload.missing.join(', ') + '.' : '';
+      throw new Error((payload.error || 'SMS request failed.') + missing);
+    }
+    return payload;
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const data = await request('GET');
+      setOverview(data);
+      setHistory(data.history || []);
+    } catch (err) { setError(err.message || 'Could not load SMS Centre.'); }
+    finally { setLoading(false); }
+  }, [request]);
+
+  useEffect(() => { if (['admin', 'super_admin'].includes(role)) load(); }, [role, load]);
+
+  const send = async (event) => {
+    event.preventDefault();
+    const cleanMessage = message.trim();
+    if (!cleanMessage) return;
+    if (!overview?.optedInRecipients) {
+      setError('There are no opted-in members or leaders with valid Ugandan mobile numbers.');
+      return;
+    }
+    const confirmed = window.confirm('Send this SMS to ' + overview.optedInRecipients + ' opted-in Tidori members and leaders? This will use your Africa\'s Talking SMS balance.');
+    if (!confirmed) return;
+    setSending(true); setError(''); setNotice('');
+    try {
+      const result = await request('POST', { message: cleanMessage });
+      setNotice(result.message || 'SMS campaign processed.');
+      setMessage('');
+      await load();
+    } catch (err) { setError(err.message || 'The SMS campaign could not be sent.'); }
+    finally { setSending(false); }
+  };
+
+  if (role !== 'admin' && role !== 'super_admin') return <section className="admin-card p-5 text-sm text-gray-600">Only Tidori administrators can access SMS campaigns.</section>;
+
+  return <div className="space-y-5">
+    <section className="admin-card overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">
+        <div><h2 className="admin-section-title">SMS Centre</h2><p className="admin-muted mt-1">Send important ministry announcements to members who have explicitly opted in.</p></div>
+        <span className={`admin-pill ${overview?.configured ? 'text-emerald-700' : 'text-amber-700'}`}>{loading ? 'Checking…' : overview?.configured ? 'Africa’s Talking connected' : 'Provider setup required'}</span>
+      </div>
+      <div className="grid gap-3 p-5 sm:grid-cols-3">
+        <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Eligible recipients</p><p className="mt-1 text-2xl font-bold text-[#191c24]">{loading ? '—' : (overview?.optedInRecipients || 0).toLocaleString()}</p><p className="mt-1 text-xs text-gray-500">Active members and leaders with SMS consent</p></div>
+        <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Environment</p><p className="mt-1 text-lg font-bold capitalize text-[#191c24]">{overview?.environment || '—'}</p><p className="mt-1 text-xs text-gray-500">Sandbox tests do not deliver to real recipients</p></div>
+        <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Sender ID</p><p className="mt-1 text-lg font-bold text-[#191c24]">{overview?.senderIdConfigured ? 'Configured' : 'Default sender'}</p><p className="mt-1 text-xs text-gray-500">A registered sender ID is required for branded delivery</p></div>
+      </div>
+      {!overview?.configured && !loading && <div className="mx-5 mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <strong>Complete the Cloudflare Worker configuration.</strong>
+        <p className="mt-1">Add AT_API_KEY and AT_USERNAME as Worker secrets. Set AT_ENV to sandbox while testing, then production when the Africa’s Talking account and sender ID are approved. AT_SENDER_ID is optional until registered.</p>
+      </div>}
+      <form onSubmit={send} className="space-y-4 border-t border-gray-100 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-[#191c24]">Compose announcement</h3><span className="text-xs text-gray-400">{message.length}/1,000 characters</span></div>
+        <label className="block text-sm font-semibold text-[#191c24]">Message
+          <textarea className="field mt-2 min-h-36 w-full" rows="5" maxLength={1000} value={message} onChange={event => setMessage(event.target.value)} placeholder="Write a clear ministry announcement..." />
+        </label>
+        <div className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">Audience is restricted to active members and leaders who have enabled SMS updates in their own profile. Only valid Ugandan mobile numbers are included. A maximum of 500 unique recipients is processed per campaign.</div>
+        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" disabled={sending || loading || !overview?.configured || !overview?.optedInRecipients || !message.trim()} className="rounded-lg bg-[#009cff] px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{sending ? 'Sending campaign…' : 'Send SMS announcement'}</button>
+          <button type="button" onClick={load} disabled={loading || sending} className="rounded-lg border border-gray-200 px-4 py-3 text-sm font-semibold text-[#191c24] disabled:opacity-50">Refresh</button>
+        </div>
+      </form>
+    </section>
+
+    <section className="admin-card overflow-hidden">
+      <div className="border-b border-gray-100 px-5 py-4"><h2 className="admin-section-title">Recent SMS activity</h2><p className="admin-muted mt-1">Per-recipient delivery submissions and provider responses.</p></div>
+      {loading ? <p className="p-5 text-sm text-gray-500">Loading SMS history…</p> : !history.length ? <p className="p-5 text-sm text-gray-500">No SMS messages have been sent yet.</p> :
+        <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm">
+          <thead className="bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Recipient</th><th className="px-4 py-3">Message</th><th className="px-4 py-3">Provider status</th><th className="px-4 py-3">Status</th></tr></thead>
+          <tbody>{history.map(row => <tr key={row.id} className="border-t border-gray-100 align-top"><td className="whitespace-nowrap px-4 py-3 text-gray-500">{new Date(row.created_at).toLocaleString()}</td><td className="px-4 py-3 font-medium">{row.recipient_phone}</td><td className="max-w-sm px-4 py-3"><p className="line-clamp-3">{row.message}</p>{row.error_message && <p className="mt-1 text-xs text-red-600">{row.error_message}</p>}</td><td className="px-4 py-3 text-gray-500">{row.provider_status || '—'}</td><td className="px-4 py-3"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${row.status === 'sent' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>{row.status}</span></td></tr>)}</tbody>
+        </table></div>}
+    </section>
+  </div>;
+}

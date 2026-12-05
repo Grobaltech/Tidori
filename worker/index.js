@@ -200,7 +200,7 @@ async function adminSmsApi(request, env) {
       const validRecipients = [...new Set((recipients || []).map(row => normaliseUgandanMobile(row.phone)).filter(Boolean))];
       return json({
         configured: Boolean(env.AT_API_KEY && env.AT_USERNAME),
-        environment: String(env.AT_ENV || "production").toLowerCase() === "sandbox" ? "sandbox" : "production",
+        environment: String(env.AT_ENV || "sandbox").toLowerCase() === "production" ? "production" : "sandbox",
         senderIdConfigured: Boolean(env.AT_SENDER_ID),
         optedInRecipients: validRecipients.length,
         history: history || [],

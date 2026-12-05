@@ -1552,7 +1552,8 @@ async function publicSitemap(env) {
       }
     } catch (error) { console.error("Tidori sitemap could not load CMS SEO settings or published posts:", error); }
   }
-  return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`, {
+  return new Response(`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`, {
     headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=900, s-maxage=900" }
   });
 }
@@ -1619,7 +1620,10 @@ export default {
       if (url.pathname === "/api/notifications/database-event" && request.method === "POST") {
         return await databasePushEvent(request, env);
       }
-      if (url.pathname === "/api/admin/sms" && ["GET", "POST"].includes(request.method)) {\n        return await adminSmsApi(request, env);\n      }\n      if (url.pathname === "/api/admin/users" && ["GET", "POST", "PATCH"].includes(request.method)) {
+      if (url.pathname === "/api/admin/sms" && ["GET", "POST"].includes(request.method)) {
+        return await adminSmsApi(request, env);
+      }
+      if (url.pathname === "/api/admin/users" && ["GET", "POST", "PATCH"].includes(request.method)) {
         return await adminUsers(request, env);
       }
       if (url.pathname === "/api/admin/pesapal/ipn" && ["GET", "POST"].includes(request.method)) {

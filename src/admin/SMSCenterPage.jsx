@@ -8,15 +8,16 @@ export default function SMSCenterPage({ role }) {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [refreshingBalance, setRefreshingBalance] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const request = useCallback(async (method = 'GET', body) => {
+  const request = useCallback(async (method = 'GET', body, query = '') => {
     const { data, error: sessionError } = await supabase.auth.getSession();
     if (sessionError) throw sessionError;
     const token = data.session?.access_token;
     if (!token) throw new Error('Your session has expired. Sign in again.');
-    const response = await fetch('/api/admin/sms', {
+    const response = await fetch('/api/admin/sms' + query, {
       method,
       headers: { authorization: 'Bearer ' + token, ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
@@ -38,6 +39,19 @@ export default function SMSCenterPage({ role }) {
       setHistory(data.history || []);
     } catch (err) { setError(err.message || 'Could not load SMS Centre.'); }
     finally { setLoading(false); }
+  }, [request]);
+
+  const refreshBalance = useCallback(async () => {
+    setRefreshingBalance(true);
+    setError('');
+    try {
+      const data = await request('GET', undefined, '?view=balance');
+      setOverview(current => ({ ...(current || {}), ...data, balanceError: null }));
+    } catch (err) {
+      setError(err.message || 'Could not refresh SMSUG wallet balance.');
+    } finally {
+      setRefreshingBalance(false);
+    }
   }, [request]);
 
   useEffect(() => { if (['admin', 'super_admin'].includes(role)) load(); }, [role, load]);
@@ -80,7 +94,14 @@ export default function SMSCenterPage({ role }) {
       <div className="grid gap-3 p-5 sm:grid-cols-3">
         <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Eligible recipients</p><p className="mt-1 text-2xl font-bold text-[#191c24]">{loading ? '—' : (overview?.optedInRecipients || 0).toLocaleString()}</p><p className="mt-1 text-xs text-gray-500">Active members and leaders with SMS consent</p></div>
         <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Environment</p><p className="mt-1 text-lg font-bold capitalize text-[#191c24]">Production (Live)</p><p className="mt-1 text-xs text-gray-500">SMSUG production wallet</p>{overview?.supabaseProjectRef && <p className="mt-1 text-[11px] text-gray-400">Database: {overview.supabaseProjectRef}</p>}</div>
-        <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">SMSUG wallet balance</p><p className="mt-1 text-lg font-bold text-[#191c24]">{overview?.balance == null ? '—' : 'UGX ' + Number(overview.balance).toLocaleString()}</p><p className="mt-1 text-xs text-gray-500">{overview?.balanceError ? 'Could not refresh balance' : 'Live provider balance'}</p></div>
+        <div className="rounded-xl bg-gray-50 p-4">
+          <div className="flex items-center justify-between gap-2"><p className="text-xs text-gray-500">SMSUG wallet balance</p><button type="button" onClick={refreshBalance} disabled={refreshingBalance || loading || !overview?.configured} className="text-xs font-semibold text-[#008bd8] disabled:opacity-50">{refreshingBalance ? 'Refreshing…' : 'Refresh balance'}</button></div>
+          <p className="mt-1 text-2xl font-bold text-[#191c24]">{overview?.balance == null ? '—' : (overview.balanceCurrency || 'UGX') + ' ' + Number(overview.balance).toLocaleString()}</p>
+          <p className="mt-1 text-xs text-gray-500">{overview?.balanceError ? 'Could not refresh balance' : overview?.balanceUpdatedAt ? 'Updated ' + new Date(overview.balanceUpdatedAt).toLocaleTimeString() : 'Live provider balance'}</p>
+          <div className="mt-3 grid grid-cols-3 gap-2 border-t border-gray-200 pt-3">
+            {['mtn', 'airtel', 'others'].map(network => <div key={network}><p className="text-[10px] uppercase tracking-wide text-gray-400">{network}</p><p className="mt-0.5 text-sm font-semibold text-[#191c24]">{overview?.ratesPerSms?.[network] == null ? '—' : (overview.balanceCurrency || 'UGX') + ' ' + Number(overview.ratesPerSms[network]).toLocaleString()}</p><p className="text-[10px] text-gray-400">per SMS</p></div>)}
+          </div>
+        </div>
       </div>
       {overview?.supabaseProjectRef && overview.supabaseProjectRef !== "yrsywklfharhkllrfdun" && !loading && <div className="mx-5 mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"><strong>Incorrect backend connection.</strong><p className="mt-1">This Worker is connected to Supabase project {overview.supabaseProjectRef}, not the Tidori Ministries project. SMS operations must use yrsywklfharhkllrfdun.</p></div>}
       {!overview?.configured && !loading && <div className="mx-5 mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
@@ -106,7 +127,7 @@ export default function SMSCenterPage({ role }) {
         {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
         <div className="flex flex-wrap gap-2">
           <button type="submit" disabled={sending || loading || !overview?.configured || !overview?.smsEnabled || !overview?.optedInRecipients || !message.trim()} className="rounded-lg bg-[#009cff] px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{sending ? 'Sending campaign…' : 'Send SMS announcement'}</button>
-          <button type="button" onClick={load} disabled={loading || sending} className="rounded-lg border border-gray-200 px-4 py-3 text-sm font-semibold text-[#191c24] disabled:opacity-50">Refresh</button>
+          <button type="button" onClick={load} disabled={loading || sending || refreshingBalance} className="rounded-lg border border-gray-200 px-4 py-3 text-sm font-semibold text-[#191c24] disabled:opacity-50">Refresh SMS Centre</button>
         </div>
       </form>
     </section>

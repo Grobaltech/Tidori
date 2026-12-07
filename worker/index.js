@@ -185,6 +185,30 @@ async function requireSmsAdmin(request, env) {
   return { user: authUser };
 }
 
+async function adminSmsSettings(request, env) {
+  const missing = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"].filter(key => !env[key]);
+  if (missing.length) return json({ error: "SMS settings are not configured on the Worker.", missing }, 503);
+  const access = await requireSuperAdmin(request, env);
+  if (access.error) return access.error;
+  try {
+    if (request.method === "GET") {
+      const rows = await supabaseRequest(env, "sms_settings?select=is_enabled,test_phone,environment,updated_at&limit=1");
+      const row = rows?.[0] || {};
+      return json({ isEnabled: row.is_enabled === true, testPhone: row.test_phone || "+25673111740", environment: row.environment || "production", configured: Boolean(env.AT_API_KEY && env.AT_USERNAME), senderIdConfigured: Boolean(env.AT_SENDER_ID), updatedAt: row.updated_at || null });
+    }
+    if (request.method !== "PATCH") return json({ error: "Method not allowed." }, 405);
+    const input = await request.json().catch(() => null);
+    if (!input || typeof input !== "object") return json({ error: "Invalid settings." }, 400);
+    const phone = normaliseUgandanMobile(input.testPhone);
+    if (!phone) return json({ error: "Enter a valid Ugandan test number, such as 07XXXXXXXX or +2567XXXXXXXX." }, 400);
+    const environment = String(input.environment || "production").toLowerCase();
+    if (!["production", "sandbox"].includes(environment)) return json({ error: "Choose Production (Live) or Sandbox." }, 400);
+    const update = { id: 1, is_enabled: input.isEnabled === true, test_phone: phone, environment, updated_by: access.user.id, updated_at: new Date().toISOString() };
+    await supabaseRequest(env, "sms_settings?on_conflict=id", { method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(update) });
+    return json({ success: true, isEnabled: update.is_enabled, testPhone: update.test_phone, environment: update.environment, message: "SMS settings saved." });
+  } catch (error) { return json({ error: error.message || "Could not update SMS settings." }, 502); }
+}
+
 async function adminSmsApi(request, env) {
   const missing = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"].filter(key => !env[key]);
   if (missing.length) return json({ error: "SMS administration is not configured on the Worker.", missing }, 503);
@@ -193,15 +217,19 @@ async function adminSmsApi(request, env) {
 
   if (request.method === "GET") {
     try {
-      const [recipients, history] = await Promise.all([
+      const [recipients, history, settings] = await Promise.all([
         supabaseRequest(env, "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000"),
         supabaseRequest(env, "sms_message_logs?select=id,recipient_phone,message,status,provider_status,provider_cost,error_message,created_at&order=created_at.desc&limit=100"),
+        supabaseRequest(env, "sms_settings?select=is_enabled,test_phone,environment&limit=1"),
       ]);
+      const smsSettings = settings?.[0] || {};
       const validRecipients = [...new Set((recipients || []).map(row => normaliseUgandanMobile(row.phone)).filter(Boolean))];
       return json({
         configured: Boolean(env.AT_API_KEY && env.AT_USERNAME),
-        environment: String(env.AT_ENV || "sandbox").toLowerCase() === "production" ? "production" : "sandbox",
+        environment: settings?.[0]?.environment || "production",
         senderIdConfigured: Boolean(env.AT_SENDER_ID),
+        smsEnabled: smsSettings.is_enabled === true,
+        testPhone: smsSettings.test_phone || "+25673111740",
         optedInRecipients: validRecipients.length,
         history: history || [],
       });
@@ -218,25 +246,38 @@ async function adminSmsApi(request, env) {
     error: "Africa's Talking is not fully configured. Add the missing Worker secrets before sending SMS.",
   }, 503);
 
+  const smsSettingsRows = await supabaseRequest(env, "sms_settings?select=is_enabled,environment&limit=1");
+  if (smsSettingsRows?.[0]?.is_enabled !== true) return json({ error: "SMS sending is disabled. A Super Admin must enable SMS in Settings first." }, 403);
+  const smsEnvironment = smsSettingsRows?.[0]?.environment || "production";
   const input = await request.json().catch(() => null);
   const message = clean(input?.message, 1000);
+  const testPhone = input?.testPhone ? normaliseUgandanMobile(input.testPhone) : null;
   if (!message) return json({ error: "Enter a message before sending." }, 400);
   if (message.length > 1000) return json({ error: "Messages must not exceed 1,000 characters." }, 400);
+  if (input?.testPhone && !testPhone) return json({ error: "Enter a valid Ugandan test number, such as 07XXXXXXXX or +2567XXXXXXXX." }, 400);
 
   try {
-    const profiles = await supabaseRequest(env,
-      "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000"
-    );
-    const byPhone = new Map();
-    for (const profile of profiles || []) {
-      const phone = normaliseUgandanMobile(profile.phone);
-      if (phone && !byPhone.has(phone)) byPhone.set(phone, profile.id);
+    let recipients;
+    let eligibleCount = 0;
+    if (testPhone) {
+      // A test send is deliberately limited to one explicitly supplied number.
+      recipients = [[testPhone, null]];
+    } else {
+      const profiles = await supabaseRequest(env,
+        "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000"
+      );
+      const byPhone = new Map();
+      for (const profile of profiles || []) {
+        const phone = normaliseUgandanMobile(profile.phone);
+        if (phone && !byPhone.has(phone)) byPhone.set(phone, profile.id);
+      }
+      eligibleCount = byPhone.size;
+      recipients = [...byPhone.entries()].slice(0, 500);
+      if (!recipients.length) return json({ error: "There are no active members or leaders with a valid Ugandan number and SMS consent." }, 400);
     }
-    const recipients = [...byPhone.entries()].slice(0, 500);
-    if (!recipients.length) return json({ error: "There are no active members or leaders with a valid Ugandan number and SMS consent." }, 400);
     if (!env.AT_API_KEY || !env.AT_USERNAME) return json({ error: "Africa's Talking credentials are missing." }, 503);
 
-    const endpoint = String(env.AT_ENV || "sandbox").toLowerCase() !== "production"
+    const endpoint = smsEnvironment === "sandbox"
       ? "https://api.sandbox.africastalking.com/version1/messaging"
       : "https://api.africastalking.com/version1/messaging";
     let sent = 0;
@@ -294,8 +335,11 @@ async function adminSmsApi(request, env) {
       total: recipients.length,
       sent,
       failed,
-      capped: byPhone.size > recipients.length,
-      message: `SMS campaign processed: ${sent} accepted by Africa's Talking, ${failed} failed.`,
+      capped: !testPhone && eligibleCount > recipients.length,
+      test: Boolean(testPhone),
+      message: testPhone
+        ? `Test SMS to ${testPhone}: ${sent ? "accepted by Africa's Talking" : "not accepted"}.`
+        : `SMS campaign processed: ${sent} accepted by Africa's Talking, ${failed} failed.`,
     });
   } catch (error) {
     console.error("Tidori SMS campaign failed:", error);
@@ -1622,6 +1666,9 @@ export default {
       }
       if (url.pathname === "/api/admin/sms" && ["GET", "POST"].includes(request.method)) {
         return await adminSmsApi(request, env);
+      }
+      if (url.pathname === "/api/admin/sms-settings" && ["GET", "PATCH"].includes(request.method)) {
+        return await adminSmsSettings(request, env);
       }
       if (url.pathname === "/api/admin/users" && ["GET", "POST", "PATCH"].includes(request.method)) {
         return await adminUsers(request, env);

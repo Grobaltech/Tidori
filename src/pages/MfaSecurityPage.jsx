@@ -3,10 +3,17 @@ import { useNavigate } from 'react-router-dom';
 import { supabase, supabaseReady } from '../lib/supabase';
 
 function normalizeUgandanPhone(value) {
-  let digits = String(value || '').trim().replace(/[^0-9]/g, '');
+  const raw = String(value || '').trim();
+  // Accept only ordinary phone-number formatting; reject extensions and other text.
+  if (!raw || !/^\\+?[0-9\\s().-]+$/.test(raw)) return null;
+
+  let digits = raw.replace(/\\D/g, '');
   if (digits.startsWith('256')) digits = digits.slice(3);
   else if (digits.startsWith('0')) digits = digits.slice(1);
-  return /^[37][0-9]{8}$/.test(digits) ? `+256${digits}` : null;
+
+  // Uganda mobile numbers are 9 digits after the country code and begin with 3 or 7.
+  if (!/^[37][0-9]{8}$/.test(digits)) return null;
+  return `+256${digits}`;
 }
 
 function maskPhone(value) {
@@ -114,7 +121,10 @@ export default function MfaSecurityPage() {
   const enrollPhone = async (event) => {
     event.preventDefault();
     const phone = normalizeUgandanPhone(phoneInput);
-    if (!phone) { setError('Enter a valid Ugandan mobile number, for example 0700000000 or +256700000000.'); return; }
+    if (!phone || !phone.startsWith('+256') || phone.length !== 13) {
+      setError('Invalid Ugandan mobile number. Enter 07XXXXXXXX, 7XXXXXXXX, 2567XXXXXXXX, or +2567XXXXXXXX. The number will be converted to +256 format before verification.');
+      return;
+    }
     setSending(true); setError('');
     try {
       const { data: enrolled, error: enrollError } = await supabase.auth.mfa.enroll({ factorType: 'phone', phone, friendlyName: 'Tidori Super Admin SMS' });
@@ -164,9 +174,10 @@ export default function MfaSecurityPage() {
       {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {needsPhone ? <form onSubmit={enrollPhone} className="mt-5 space-y-3">
         <label className="block text-sm font-semibold text-[#191c24]">Super Admin mobile number
-          <input className="mt-2 w-full rounded-lg border border-gray-200 px-4 py-3" type="tel" inputMode="tel" autoComplete="tel" value={phoneInput} onChange={e=>setPhoneInput(e.target.value)} placeholder="07XXXXXXXX or +2567XXXXXXXX" required />
+          <input className="mt-2 w-full rounded-lg border border-gray-200 px-4 py-3" type="tel" inputMode="tel" autoComplete="tel" value={phoneInput} onChange={e=>{setPhoneInput(e.target.value);setError('');}} placeholder="07XXXXXXXX or +2567XXXXXXXX" required />
         </label>
-        <button disabled={sending} className="w-full rounded-lg bg-[#009cff] px-5 py-3 font-semibold text-white disabled:opacity-50">{sending ? 'Sending verification code…' : 'Send verification code'}</button>
+        {normalizeUgandanPhone(phoneInput) ? <p className="text-xs text-green-700">Will be submitted as {normalizeUgandanPhone(phoneInput)}</p> : <p className="text-xs text-gray-500">Enter a valid Ugandan mobile number. We will add +256 automatically.</p>}
+        <button disabled={sending || !normalizeUgandanPhone(phoneInput)} className="w-full rounded-lg bg-[#009cff] px-5 py-3 font-semibold text-white disabled:opacity-50">{sending ? 'Sending verification code…' : 'Send verification code'}</button>
       </form> : <form onSubmit={verify} className="mt-5 space-y-3">
         <label className="block text-sm font-semibold text-[#191c24]">SMS verification code
           <input className="mt-2 w-full rounded-lg border border-gray-200 px-4 py-3 text-center text-xl tracking-[0.35em]" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,'').slice(0,8))} placeholder="000000" required />

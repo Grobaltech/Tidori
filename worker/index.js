@@ -374,7 +374,7 @@ async function tidoriSmsMfaVerify(request, env) {
 
     // Persist the verified phone in both Supabase Auth and the Tidori profile.
     const currentAuthPhone = normaliseUgandanMobile(context.user.phone);
-    if (currentAuthPhone !== phone) {
+    if (currentAuthPhone !== phone || !context.user.phone_confirmed_at) {
       const updateAuth = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(context.user.id)}`, {
         method: "PUT",
         headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, "content-type": "application/json" },

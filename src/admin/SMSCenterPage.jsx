@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import SmsCharacterCalculator from './SmsCharacterCalculator';
 
 export default function SMSCenterPage({ role }) {
   const [message, setMessage] = useState('');
@@ -111,6 +112,7 @@ export default function SMSCenterPage({ role }) {
       {!overview?.smsEnabled && !loading && <div className="mx-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">SMS sending is currently disabled. A Super Admin must enable it under Settings → SMS configuration before a test or campaign can be sent.</div>}
       <form onSubmit={event => send(event, false)} className="space-y-4 border-t border-gray-100 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-[#191c24]">Compose announcement</h3><span className="text-xs text-gray-400">{message.length}/1,000 characters</span></div>
+        <SmsCharacterCalculator message={message} recipientCount={overview?.optedInRecipients || 0} ratesPerSms={overview?.ratesPerSms || {}} currency={overview?.balanceCurrency || 'UGX'} />
         <label className="block text-sm font-semibold text-[#191c24]">Message
           <textarea className="field mt-2 min-h-36 w-full" rows="5" maxLength={1000} value={message} onChange={event => setMessage(event.target.value)} placeholder="Write a clear ministry announcement..." />
         </label>

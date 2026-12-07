@@ -35,7 +35,6 @@ export default function SMSCenterPage({ role }) {
     try {
       const data = await request('GET');
       setOverview(data);
-      setTestPhone(data.testPhone || '0731111740');
       setHistory(data.history || []);
     } catch (err) { setError(err.message || 'Could not load SMS Centre.'); }
     finally { setLoading(false); }

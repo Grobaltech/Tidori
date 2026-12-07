@@ -257,7 +257,7 @@ async function supabaseSendSmsHook(request, env) {
   const otp = clean(event?.sms?.otp, 12);
   if (!phone || !/^[0-9]{6,8}$/.test(otp)) return json({ error: { message: "The authentication phone or OTP is invalid." } }, 400);
   try {
-    await sendTransactionalSms(env, phone, `Tidori login code: ${otp}. Expires in 5 minutes. Do not share this code.`, "Tidori verification", event?.sms?.otp_id || event?.user?.id || crypto.randomUUID());
+    await sendTransactionalSms(env, phone, `Tidori login code: ${otp}. Expires in 5 minutes. Do not share this code.`, "Tidori verification", request.headers.get("webhook-id") || crypto.randomUUID());
     return json({});
   } catch (error) {
     console.error("Supabase SMS hook delivery failed:", error.message);

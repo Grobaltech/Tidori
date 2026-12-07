@@ -83,12 +83,25 @@ export default function FinancialManager() {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
       const { data: auth } = await supabase.auth.getUser();
-      const { error: insertError } = await supabase.from('finance_expenses').insert({
+      const { data: savedExpense, error: insertError } = await supabase.from('finance_expenses').insert({
         ...form, amount: Number(form.amount), created_by: auth?.user?.id || null,
         reference: form.reference.trim() || null, notes: form.notes.trim() || null,
-      });
+      }).select('id').single();
       if (insertError) throw insertError;
-      setNotice('Expense recorded.'); setShowForm(false);
+      let alertNote = '';
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData?.session?.access_token;
+        if (!token) throw new Error('Administrator session unavailable.');
+        const response = await fetch('/api/admin/financial-event', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+          body: JSON.stringify({ source_table: 'finance_expenses', source_id: savedExpense.id }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) alertNote = ' Director alert could not be queued: ' + (result.error || 'please check Director Notifications.');
+      } catch (err) { alertNote = ' Director alert could not be queued: ' + err.message; }
+      setNotice('Expense recorded.' + alertNote); setShowForm(false);
       setForm({ expense_date: today, category: 'Utilities', description: '', amount: '', currency: 'UGX', payment_method: 'Cash', reference: '', notes: '' });
       await load();
     } catch (err) { setError(err.message || 'Could not record expense.'); }

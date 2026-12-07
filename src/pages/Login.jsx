@@ -22,7 +22,8 @@ export default function Login() {
 
   const chooseProfile = (profile) => {
     const requestedNext = params.get('next');
-    if (profile === 'super_admin' || profile === 'admin' || profile === 'church_admin') { navigate('/admin', { replace: true }); return; }
+    if (profile === 'super_admin') { navigate('/security/mfa', { replace: true }); return; }
+    if (profile === 'admin' || profile === 'church_admin') { navigate('/admin', { replace: true }); return; }
     if (requestedNext && requestedNext.startsWith('/') && !requestedNext.startsWith('//')) { navigate(requestedNext, { replace: true }); return; }
     navigate('/members', { replace: true });
   };
@@ -52,6 +53,11 @@ export default function Login() {
       } else {
         const { data: authData, error: authError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (authError) throw authError;
+        // Record acceptance for users who arrived through a Super Admin invitation.
+        fetch('/api/invitations/accept', {
+          method: 'POST',
+          headers: { authorization: 'Bearer ' + authData.session?.access_token },
+        }).catch(() => {});
 
         // Route by the role stored on this user's existing Tidori profile.
         // Ordinary members and leaders enter the members-only Tidori Connect area.

@@ -5,6 +5,7 @@ import { FaBell, FaCheckCircle, FaExclamationTriangle, FaRedoAlt } from 'react-i
 export default function DirectorNotificationsPage({ role }) {
   const [settings, setSettings] = useState({ recipient_name: '', recipient_phone: '', application_notifications_enabled: true, financial_notifications_enabled: true });
   const [history, setHistory] = useState([]);
+  const [securityAudit, setSecurityAudit] = useState([]);
   const [smsConfigured, setSmsConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -34,6 +35,7 @@ export default function DirectorNotificationsPage({ role }) {
       const data = await request();
       if (data.settings) setSettings(data.settings);
       setHistory(data.history || []);
+      setSecurityAudit(data.securityAudit || []);
       setSmsConfigured(data.smsConfigured === true);
     } catch (e) { setError(e.message); }
     finally { setLoading(false); }
@@ -94,6 +96,13 @@ export default function DirectorNotificationsPage({ role }) {
           {item.status === 'failed' && <button type="button" onClick={()=>retry(item.id)} disabled={retrying===item.id} className="mt-3 inline-flex items-center gap-2 rounded border border-gray-200 px-3 py-2 text-xs font-semibold text-[#191c24] disabled:opacity-50"><FaRedoAlt className={retrying===item.id?'animate-spin':''}/>{retrying===item.id?'Retrying…':'Retry delivery'}</button>}
           {item.status === 'sent' && <span className="mt-2 inline-flex items-center gap-1 text-xs text-emerald-700"><FaCheckCircle/> Submitted to SMSUG</span>}
         </article>)}</div>}
+      </div>
+      <div className="border-t border-gray-100 px-5 py-4">
+        <div className="mb-3"><h3 className="text-sm font-bold text-[#191c24]">Security audit trail</h3><p className="text-xs text-gray-500">Recent invitation, password-recovery and phone-verification events. Verification codes and secrets are never displayed.</p></div>
+        {!securityAudit.length ? <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">No security events have been recorded yet.</p> : <div className="space-y-2">{securityAudit.map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-100 p-3">
+          <div><strong className="block text-sm capitalize text-[#191c24]">{String(item.event_type || '').replaceAll('_',' ')}</strong><span className="mt-1 block text-xs text-gray-500">{item.subject_user_id ? 'Account: ' + item.subject_user_id : item.application_id ? 'Application: ' + item.application_id : 'Platform event'} · {item.created_at ? new Date(item.created_at).toLocaleString() : '—'}</span></div>
+          <span className={'rounded-full px-2 py-1 text-xs font-semibold '+(item.outcome==='success'?'bg-emerald-50 text-emerald-700':item.outcome==='failure'?'bg-red-50 text-red-700':'bg-amber-50 text-amber-800')}>{item.outcome}</span>
+        </div>)}</div>}
       </div>
     </>}
   </section>;

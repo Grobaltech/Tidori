@@ -282,7 +282,7 @@ async function tidoriSmsMfaStatus(request, env) {
   try {
     const context = await getTidoriSuperAdminSmsContext(request, env);
     if (context.error) return context.error;
-    const savedPhone = normaliseUgandanMobile(context.profile.phone || context.user.phone);
+    const savedPhone = normaliseUgandanMobile(context.profile.phone) || normaliseUgandanMobile(context.user.phone);
     const verified = await isTidoriSuperAdminSessionVerified(env, context.user.id, context.sessionId);
     return json({ success: true, verified, hasPhone: Boolean(savedPhone), phone: maskTidoriPhone(savedPhone) });
   } catch (error) {
@@ -299,7 +299,7 @@ async function tidoriSmsMfaChallenge(request, env) {
   try {
     const context = await getTidoriSuperAdminSmsContext(request, env);
     if (context.error) return context.error;
-    const savedPhone = normaliseUgandanMobile(context.profile.phone || context.user.phone);
+    const savedPhone = normaliseUgandanMobile(context.profile.phone) || normaliseUgandanMobile(context.user.phone);
     const requestedPhone = normaliseTidoriMfaPhone(body.phone);
     if (savedPhone && requestedPhone && savedPhone !== requestedPhone) {
       return json({ error: "A phone number is already registered. Contact the Tidori administrator to change it securely." }, 409);

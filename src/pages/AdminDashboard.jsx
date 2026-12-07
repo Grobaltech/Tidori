@@ -147,7 +147,16 @@ export default function AdminDashboard() {
       if (!alive) return;
       if (profileError) setError(profileError.message);
       else if (!data) setError('Your Tidori profile could not be found.');
-      else if (['admin', 'super_admin'].includes(data.role)) setProfile({ ...data, permissions: [] });
+      else if (data.role === 'super_admin') {
+        const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (assuranceError) setError(assuranceError.message);
+        else if (assurance?.currentLevel !== 'aal2') {
+          setChecking(false);
+          navigate('/security/mfa', { replace: true });
+          return;
+        } else setProfile({ ...data, permissions: [] });
+      }
+      else if (data.role === 'admin') setProfile({ ...data, permissions: [] });
       else {
         const { data: permissionRows, error: permissionError } = await supabase.from('user_permissions').select('permission').eq('user_id', auth.user.id);
         if (permissionError) setError('Church access has not been configured yet. Please contact a Tidori administrator.');

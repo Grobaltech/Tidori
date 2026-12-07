@@ -642,12 +642,20 @@ async function directorNotificationsApi(request, env) {
         const rows = await supabaseRequest(env, `notification_outbox?select=*&id=eq.${encodeURIComponent(id)}&status=eq.failed&limit=1`);
         const row = rows?.[0];
         if (!row) return json({ error: "No failed notification was found." }, 404);
-        const sent = await sendTransactionalSms(env, row.recipient_phone, row.message, "Tidori Director alert", row.idempotency_key);
-        await supabaseRequest(env, `notification_outbox?id=eq.${row.id}`, {
-          method: "PATCH", headers: { prefer: "return=minimal" },
-          body: JSON.stringify({ status: "sent", attempts: Number(row.attempts||0)+1, provider_message_id: sent.token, sent_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }),
-        });
-        return json({ success: true });
+        try {
+          const sent = await sendTransactionalSms(env, row.recipient_phone, row.message, "Tidori Director alert", row.idempotency_key);
+          await supabaseRequest(env, `notification_outbox?id=eq.${row.id}`, {
+            method: "PATCH", headers: { prefer: "return=minimal" },
+            body: JSON.stringify({ status: "sent", attempts: Number(row.attempts||0)+1, provider_message_id: sent.token || null, sent_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }),
+          });
+          return json({ success: true });
+        } catch (error) {
+          await supabaseRequest(env, `notification_outbox?id=eq.${row.id}`, {
+            method: "PATCH", headers: { prefer: "return=minimal" },
+            body: JSON.stringify({ attempts: Number(row.attempts||0)+1, last_error: clean(error.message, 500), updated_at: new Date().toISOString() }),
+          });
+          return json({ error: error.message || "Notification retry failed." }, 502);
+        }
       }
       const recipientName = clean(input?.recipient_name, 120);
       const recipientPhone = normaliseUgandanMobile(input?.recipient_phone);

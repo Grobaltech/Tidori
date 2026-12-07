@@ -35,6 +35,7 @@ export default function SMSCenterPage({ role }) {
     try {
       const data = await request('GET');
       setOverview(data);
+      setTestPhone(data.testPhone || '0731111740');
       setHistory(data.history || []);
     } catch (err) { setError(err.message || 'Could not load SMS Centre.'); }
     finally { setLoading(false); }
@@ -84,8 +85,9 @@ export default function SMSCenterPage({ role }) {
       </div>
       {!overview?.configured && !loading && <div className="mx-5 mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
         <strong>Complete the Cloudflare Worker configuration.</strong>
-        <p className="mt-1">Add AT_API_KEY and AT_USERNAME as Worker secrets. Set AT_ENV to sandbox while testing, then production when the Africa’s Talking account and sender ID are approved. AT_SENDER_ID is optional until registered.</p>
+        <p className="mt-1">Add AT_API_KEY and AT_USERNAME as Worker secrets. The environment is controlled by the existing Cloudflare AT_ENV setting. This project is configured for Production; AT_SENDER_ID is optional for the current test.</p>
       </div>}
+      {!overview?.smsEnabled && !loading && <div className="mx-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">SMS sending is currently disabled. A Super Admin must enable it under Settings → SMS configuration before a test or campaign can be sent.</div>}
       <form onSubmit={event => send(event, false)} className="space-y-4 border-t border-gray-100 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-[#191c24]">Compose announcement</h3><span className="text-xs text-gray-400">{message.length}/1,000 characters</span></div>
         <label className="block text-sm font-semibold text-[#191c24]">Message
@@ -96,14 +98,14 @@ export default function SMSCenterPage({ role }) {
           <p className="mt-1">Enter your own Ugandan mobile number. The test sends to this number only and does not require a member profile or SMS opt-in.</p>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row">
             <input className="field min-w-0 flex-1" type="tel" inputMode="tel" value={testPhone} onChange={event => setTestPhone(event.target.value)} placeholder="07XXXXXXXX or +2567XXXXXXXX" aria-label="Test recipient phone number" />
-            <button type="button" onClick={() => send(null, true)} disabled={sending || loading || !overview?.configured || !message.trim() || !testPhone.trim()} className="rounded-lg border border-blue-300 bg-white px-4 py-2 text-sm font-semibold text-blue-900 disabled:opacity-50">{sending ? 'Sending…' : 'Send test SMS'}</button>
+            <button type="button" onClick={() => send(null, true)} disabled={sending || loading || !overview?.configured || !overview?.smsEnabled || !message.trim() || !testPhone.trim()} className="rounded-lg border border-blue-300 bg-white px-4 py-2 text-sm font-semibold text-blue-900 disabled:opacity-50">{sending ? 'Sending…' : 'Send test SMS'}</button>
           </div>
         </div>
         <div className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Campaign audience is restricted to active members and leaders who have enabled SMS updates. Only valid Ugandan mobile numbers are included. A maximum of 500 unique recipients is processed per campaign. Use the test button above before sending a campaign.</div>
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={sending || loading || !overview?.configured || !overview?.optedInRecipients || !message.trim()} className="rounded-lg bg-[#009cff] px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{sending ? 'Sending campaign…' : 'Send SMS announcement'}</button>
+          <button type="submit" disabled={sending || loading || !overview?.configured || !overview?.smsEnabled || !overview?.optedInRecipients || !message.trim()} className="rounded-lg bg-[#009cff] px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{sending ? 'Sending campaign…' : 'Send SMS announcement'}</button>
           <button type="button" onClick={load} disabled={loading || sending} className="rounded-lg border border-gray-200 px-4 py-3 text-sm font-semibold text-[#191c24] disabled:opacity-50">Refresh</button>
         </div>
       </form>

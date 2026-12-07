@@ -185,6 +185,65 @@ async function requireSmsAdmin(request, env) {
   return { user: authUser };
 }
 
+async function smsugRequest(env, path, options = {}) {
+  const response = await fetch(`https://app.sms.ug/api${path}`, {
+    ...options,
+    headers: {
+      authorization: `Bearer ${String(env.SMSUG_API_KEY || "")}`,
+      accept: "application/json",
+      "content-type": "application/json",
+      ...(options.headers || {}),
+    },
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload?.status === "error") {
+    const reason = payload?.message || payload?.error || payload?.detail || `SMSUG returned HTTP ${response.status}.`;
+    throw new Error(reason);
+  }
+  return payload;
+}
+
+function smsugDbStatus(status) {
+  const value = String(status || "").toLowerCase();
+  if (value === "delivered") return "sent";
+  if (["failed", "cancelled", "rejected", "blocked"].includes(value)) return "failed";
+  return "queued";
+}
+
+async function refreshSmsugHistory(env, history) {
+  const tokens = [...new Set((history || [])
+    .filter(row => row.provider === "smsug" && row.provider_message_id)
+    .map(row => row.provider_message_id))].slice(0, 20);
+  for (const token of tokens) {
+    try {
+      const report = await smsugRequest(env, `/sms/${encodeURIComponent(token)}?page=1`);
+      const recipientRows = Array.isArray(report.recipients) ? report.recipients : [];
+      const byPhone = new Map(recipientRows.map(row => [normaliseUgandanMobile(row.phone), row]));
+      for (const log of history.filter(row => row.provider === "smsug" && row.provider_message_id === token)) {
+        const result = byPhone.get(normaliseUgandanMobile(log.recipient_phone));
+        if (!result) continue;
+        const providerStatus = String(result.status || report.state || "pending").toLowerCase();
+        const update = {
+          status: smsugDbStatus(providerStatus),
+          provider_status: providerStatus,
+          provider_cost: result.cost == null ? null : String(result.cost),
+          provider_response: { token, state: report.state || null, recipient: result },
+          error_message: ["failed", "cancelled", "rejected"].includes(providerStatus) ? providerStatus : null,
+        };
+        await supabaseRequest(env, `sms_message_logs?id=eq.${encodeURIComponent(log.id)}`, {
+          method: "PATCH",
+          headers: { prefer: "return=minimal" },
+          body: JSON.stringify(update),
+        });
+        Object.assign(log, update);
+      }
+    } catch (error) {
+      console.error("SMSUG delivery refresh failed:", token, error.message);
+    }
+  }
+  return history;
+}
+
 async function adminSmsSettings(request, env) {
   const missing = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"].filter(key => !env[key]);
   if (missing.length) return json({ error: "SMS settings are not configured on the Worker.", missing }, 503);
@@ -192,19 +251,32 @@ async function adminSmsSettings(request, env) {
   if (access.error) return access.error;
   try {
     if (request.method === "GET") {
-      const rows = await supabaseRequest(env, "sms_settings?select=is_enabled,test_phone,environment,updated_at&limit=1");
+      const rows = await supabaseRequest(env, "sms_settings?select=is_enabled,updated_at&limit=1");
       const row = rows?.[0] || {};
-      return json({ isEnabled: row.is_enabled === true, environment: row.environment || "production", supabaseProjectRef: new URL(env.SUPABASE_URL).hostname.split(".")[0], configured: Boolean(env.AT_API_KEY && env.AT_USERNAME), senderIdConfigured: Boolean(env.AT_SENDER_ID), updatedAt: row.updated_at || null });
+      return json({
+        isEnabled: row.is_enabled === true,
+        provider: "SMSUG",
+        configured: Boolean(env.SMSUG_API_KEY),
+        senderId: "SMSUG",
+        senderIdConfigured: true,
+        environment: "production",
+        supabaseProjectRef: new URL(env.SUPABASE_URL).hostname.split(".")[0],
+        updatedAt: row.updated_at || null,
+      });
     }
     if (request.method !== "PATCH") return json({ error: "Method not allowed." }, 405);
     const input = await request.json().catch(() => null);
     if (!input || typeof input !== "object") return json({ error: "Invalid settings." }, 400);
-    const environment = String(input.environment || "production").toLowerCase();
-    if (!["production", "sandbox"].includes(environment)) return json({ error: "Choose Production (Live) or Sandbox." }, 400);
-    const update = { id: 1, is_enabled: input.isEnabled === true, environment, updated_by: access.user.id, updated_at: new Date().toISOString() };
-    await supabaseRequest(env, "sms_settings?on_conflict=id", { method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(update) });
-    return json({ success: true, isEnabled: update.is_enabled, environment: update.environment, message: "SMS settings saved." });
-  } catch (error) { return json({ error: error.message || "Could not update SMS settings." }, 502); }
+    const update = { id: 1, is_enabled: input.isEnabled === true, updated_by: access.user.id, updated_at: new Date().toISOString() };
+    await supabaseRequest(env, "sms_settings?on_conflict=id", {
+      method: "POST",
+      headers: { prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify(update),
+    });
+    return json({ success: true, isEnabled: update.is_enabled, provider: "SMSUG", message: "SMS settings saved." });
+  } catch (error) {
+    return json({ error: error.message || "Could not update SMS settings." }, 502);
+  }
 }
 
 async function adminSmsApi(request, env) {
@@ -215,21 +287,36 @@ async function adminSmsApi(request, env) {
 
   if (request.method === "GET") {
     try {
-      const [recipients, history, settings] = await Promise.all([
+      const [recipients, historyRows, settings] = await Promise.all([
         supabaseRequest(env, "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000"),
-        supabaseRequest(env, "sms_message_logs?select=id,recipient_phone,message,status,provider_status,provider_cost,error_message,created_at&order=created_at.desc&limit=100"),
-        supabaseRequest(env, "sms_settings?select=is_enabled,test_phone,environment&limit=1"),
+        supabaseRequest(env, "sms_message_logs?select=id,recipient_phone,message,status,provider,provider_message_id,provider_status,provider_cost,error_message,created_at&order=created_at.desc&limit=100"),
+        supabaseRequest(env, "sms_settings?select=is_enabled&limit=1"),
       ]);
-      const smsSettings = settings?.[0] || {};
+      const history = await refreshSmsugHistory(env, historyRows || []);
+      let balance = null;
+      let balanceError = null;
+      if (env.SMSUG_API_KEY) {
+        try {
+          const wallet = await smsugRequest(env, "/balance");
+          balance = wallet.balance ?? null;
+        } catch (error) {
+          balanceError = error.message;
+        }
+      }
       const validRecipients = [...new Set((recipients || []).map(row => normaliseUgandanMobile(row.phone)).filter(Boolean))];
       return json({
-        configured: Boolean(env.AT_API_KEY && env.AT_USERNAME),
-        environment: settings?.[0]?.environment || "production",
+        configured: Boolean(env.SMSUG_API_KEY),
+        provider: "SMSUG",
+        environment: "production",
+        senderId: "SMSUG",
+        senderIdConfigured: true,
+        balance,
+        balanceCurrency: "UGX",
+        balanceError,
         supabaseProjectRef: new URL(env.SUPABASE_URL).hostname.split(".")[0],
-        senderIdConfigured: Boolean(env.AT_SENDER_ID),
-        smsEnabled: smsSettings.is_enabled === true,
+        smsEnabled: settings?.[0]?.is_enabled === true,
         optedInRecipients: validRecipients.length,
-        history: history || [],
+        history,
       });
     } catch (error) {
       return json({ error: error.message || "Could not load SMS Centre." }, 502);
@@ -237,16 +324,14 @@ async function adminSmsApi(request, env) {
   }
 
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
-  const missingAt = ["AT_API_KEY", "AT_USERNAME"].filter(key => !env[key]);
-  if (missingAt.length) return json({
+  if (!env.SMSUG_API_KEY) return json({
     code: "SMS_PROVIDER_CONFIG_MISSING",
-    missing: missingAt,
-    error: "Africa's Talking is not fully configured. Add the missing Worker secrets before sending SMS.",
+    missing: ["SMSUG_API_KEY"],
+    error: "SMSUG API access is not configured. Add SMSUG_API_KEY as a Cloudflare Worker secret.",
   }, 503);
 
-  const smsSettingsRows = await supabaseRequest(env, "sms_settings?select=is_enabled,environment&limit=1");
+  const smsSettingsRows = await supabaseRequest(env, "sms_settings?select=is_enabled&limit=1");
   if (smsSettingsRows?.[0]?.is_enabled !== true) return json({ error: "SMS sending is disabled. A Super Admin must enable SMS in Settings first." }, 403);
-  const smsEnvironment = smsSettingsRows?.[0]?.environment || "production";
   const input = await request.json().catch(() => null);
   const message = clean(input?.message, 1000);
   const testPhone = input?.testPhone ? normaliseUgandanMobile(input.testPhone) : null;
@@ -258,12 +343,9 @@ async function adminSmsApi(request, env) {
     let recipients;
     let eligibleCount = 0;
     if (testPhone) {
-      // A test send is deliberately limited to one explicitly supplied number.
       recipients = [[testPhone, null]];
     } else {
-      const profiles = await supabaseRequest(env,
-        "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000"
-      );
+      const profiles = await supabaseRequest(env, "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000");
       const byPhone = new Map();
       for (const profile of profiles || []) {
         const phone = normaliseUgandanMobile(profile.phone);
@@ -273,57 +355,42 @@ async function adminSmsApi(request, env) {
       recipients = [...byPhone.entries()].slice(0, 500);
       if (!recipients.length) return json({ error: "There are no active members or leaders with a valid Ugandan number and SMS consent." }, 400);
     }
-    if (!env.AT_API_KEY || !env.AT_USERNAME) return json({ error: "Africa's Talking credentials are missing." }, 503);
 
-    const endpoint = smsEnvironment === "sandbox"
-      ? "https://api.sandbox.africastalking.com/version1/messaging"
-      : "https://api.africastalking.com/version1/messaging";
-    let sent = 0;
-    let failed = 0;
-    const logs = [];
-    for (let offset = 0; offset < recipients.length; offset += 100) {
-      const batch = recipients.slice(offset, offset + 100);
-      const form = new URLSearchParams({
-        username: String(env.AT_USERNAME),
-        to: batch.map(([phone]) => phone).join(","),
+    const idempotencyKey = crypto.randomUUID();
+    const providerPayload = await smsugRequest(env, "/sms", {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({
+        title: testPhone ? "Tidori test SMS" : "Tidori ministry announcement",
         message,
-      });
-      if (env.AT_SENDER_ID) form.set("from", String(env.AT_SENDER_ID));
-      let providerPayload = {};
-      let providerError = "";
-      try {
-        const response = await fetch(endpoint, {
-          method: "POST",
-          headers: { apiKey: String(env.AT_API_KEY), accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
-          body: form.toString(),
-        });
-        providerPayload = await response.json().catch(() => ({}));
-        if (!response.ok) providerError = providerPayload?.errorMessage || providerPayload?.message || `Africa's Talking returned HTTP ${response.status}.`;
-      } catch (error) {
-        providerError = error.message || "Could not reach Africa's Talking.";
-      }
-      const providerRecipients = Array.isArray(providerPayload?.SMSMessageData?.Recipients)
-        ? providerPayload.SMSMessageData.Recipients : [];
-      const responseByPhone = new Map(providerRecipients.map(row => [normaliseUgandanMobile(row.number), row]));
-      for (const [phone] of batch) {
-        const result = responseByPhone.get(phone);
-        // Africa's Talking returns 100 for Success and 101 for Sent; both mean the request was accepted.
-        const ok = !providerError && [100, 101].includes(Number(result?.statusCode));
-        if (ok) sent += 1; else failed += 1;
-        logs.push({
-          sent_by: access.user.id,
-          recipient_phone: phone,
-          message,
-          status: ok ? "sent" : "failed",
-          provider: "africas_talking",
-          provider_message_id: result?.messageId || null,
-          provider_status: result?.status || (providerError ? "provider_error" : String(result?.statusCode || "no_recipient_result")),
-          provider_cost: result?.cost || null,
-          error_message: ok ? null : (providerError || result?.status || "Africa's Talking did not confirm this recipient."),
-          provider_response: { statusCode: result?.statusCode ?? null, status: result?.status ?? null },
-        });
-      }
+        contacts: recipients.map(([phone]) => phone),
+      }),
+    });
+    if (providerPayload.status !== "success" || !providerPayload.token) {
+      throw new Error(providerPayload.message || "SMSUG did not confirm the message submission.");
     }
+    const initialState = String(providerPayload.state || "sent").toLowerCase();
+    const dbStatus = initialState === "queued" ? "queued" : "sent";
+    const logs = recipients.map(([phone]) => ({
+      sent_by: access.user.id,
+      recipient_phone: phone,
+      message,
+      status: dbStatus,
+      provider: "smsug",
+      provider_message_id: providerPayload.token,
+      provider_status: initialState,
+      provider_cost: null,
+      error_message: null,
+      provider_response: {
+        token: providerPayload.token,
+        state: initialState,
+        recipients: providerPayload.recipients ?? recipients.length,
+        sms_parts: providerPayload.sms_parts ?? null,
+        cost: providerPayload.cost ?? null,
+        balance: providerPayload.balance ?? null,
+        idempotency_key: idempotencyKey,
+      },
+    }));
     await supabaseRequest(env, "sms_message_logs", {
       method: "POST",
       headers: { prefer: "return=minimal" },
@@ -332,16 +399,20 @@ async function adminSmsApi(request, env) {
     return json({
       success: true,
       total: recipients.length,
-      sent,
-      failed,
+      accepted: recipients.length,
+      failed: 0,
       capped: !testPhone && eligibleCount > recipients.length,
       test: Boolean(testPhone),
+      token: providerPayload.token,
+      state: initialState,
+      cost: providerPayload.cost ?? null,
+      balance: providerPayload.balance ?? null,
       message: testPhone
-        ? `Test SMS to ${testPhone}: ${sent ? "accepted by Africa's Talking" : "not accepted"}.`
-        : `SMS campaign processed: ${sent} accepted by Africa's Talking, ${failed} failed.`,
+        ? `Test SMS to ${testPhone} accepted by SMSUG; delivery is still being confirmed.`
+        : `SMSUG accepted the campaign for ${recipients.length} recipients. Delivery status will update as reports arrive.`,
     });
   } catch (error) {
-    console.error("Tidori SMS campaign failed:", error);
+    console.error("Tidori SMSUG campaign failed:", error);
     return json({ error: error.message || "The SMS campaign could not be completed." }, 502);
   }
 }

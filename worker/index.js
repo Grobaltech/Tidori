@@ -216,7 +216,7 @@ function hexToBytes(hex) {
 }
 
 async function verifySmsugWebhookSignature(rawBody, header, secret) {
-  const match = String(header || "").match(/^t=(\\d+),v1=([0-9a-f]{64})$/i);
+  const match = String(header || "").match(/^t=(\d+),v1=([0-9a-f]{64})$/i);
   if (!match || !secret) return false;
   const timestamp = Number(match[1]);
   if (!Number.isSafeInteger(timestamp) || Math.abs(Math.floor(Date.now() / 1000) - timestamp) > 300) return false;

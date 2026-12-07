@@ -139,13 +139,13 @@ export default function MfaSecurityPage() {
         factorId, challengeId, code: code.trim(),
       });
       if (verifyError) throw verifyError;
-      await attachVerifiedPhoneToAccount();
       const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
       if (listError) throw listError;
       for (const factor of (factors?.totp || [])) {
         const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId: factor.id });
         if (unenrollError) throw new Error(`SMS verification succeeded, but the old authenticator-app factor could not be removed: ${unenrollError.message}`);
       }
+      await attachVerifiedPhoneToAccount();
       const { data: finalAssurance, error: finalError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (finalError) throw finalError;
       if (finalAssurance?.currentLevel !== 'aal2') throw new Error('SMS verification did not complete. Please request a new code.');

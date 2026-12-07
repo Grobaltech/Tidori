@@ -320,7 +320,18 @@ async function refreshSmsugHistory(env, history) {
           status: smsugDbStatus(providerStatus),
           provider_status: providerStatus,
           provider_cost: result.cost == null ? null : String(result.cost),
-          provider_response: { token, state: report.state || null, recipient: result },
+          provider_response: {
+            ...(log.provider_response && typeof log.provider_response === "object" ? log.provider_response : {}),
+            token,
+            state: report.state || null,
+            recipient: result,
+            latest_delivery_report: {
+              source: "status_query",
+              created: result.created ?? result.updated_at ?? report.created ?? null,
+              phone: normaliseUgandanMobile(log.recipient_phone),
+              status: providerStatus,
+            },
+          },
           error_message: ["failed", "cancelled", "rejected"].includes(providerStatus) ? providerStatus : null,
         };
         await supabaseRequest(env, `sms_message_logs?id=eq.${encodeURIComponent(log.id)}`, {
@@ -396,7 +407,7 @@ async function adminSmsApi(request, env) {
     try {
       const [recipients, historyRows, settings] = await Promise.all([
         supabaseRequest(env, "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000"),
-        supabaseRequest(env, "sms_message_logs?select=id,recipient_phone,message,status,provider,provider_message_id,provider_status,provider_cost,error_message,created_at&order=created_at.desc&limit=100"),
+        supabaseRequest(env, "sms_message_logs?select=id,recipient_phone,message,status,provider,provider_message_id,provider_status,provider_cost,provider_response,error_message,created_at&order=created_at.desc&limit=100"),
         supabaseRequest(env, "sms_settings?select=is_enabled&limit=1"),
       ]);
       const history = await refreshSmsugHistory(env, historyRows || []);

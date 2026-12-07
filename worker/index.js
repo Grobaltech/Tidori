@@ -596,13 +596,13 @@ async function manualFinancialEventApi(request, env) {
   try {
     if (table === "appointments") {
       const rows = await supabaseRequest(env,
-        `appointments?select=id,full_name,appointment_type,fee_amount,currency,payment_status,payment_method,payment_reference,paid_at,updated_at& id=eq.${encodeURIComponent(id)}&limit=1`.replace("& id=", "&id="));
+        `appointments?select=id,full_name,appointment_type,fee_amount,currency,payment_status,payment_method,payment_reference,paid_at,created_at& id=eq.${encodeURIComponent(id)}&limit=1`.replace("& id=", "&id="));
       const row = rows?.[0];
       if (!row || row.payment_status !== "paid") return json({ error: "The appointment payment is not recorded as paid." }, 409);
       const eventKey = `manual_payment_recorded:appointments:${row.id}:${clean(row.payment_reference || row.paid_at || "paid",100)}`;
       const result = await dispatchDirectorEvent(env, {
         event_type: "manual_payment_recorded", source_table: table, source_id: id, idempotency_key: eventKey,
-        message: `Tidori finance: PAYMENT RECEIVED (manually recorded). Service: Pastor appointment — ${clean(row.appointment_type,50)}. Payer: ${clean(row.full_name,70)}. Amount: ${clean(row.currency || "UGX",3)} ${Number(row.fee_amount || 0).toLocaleString()}. Method: ${clean(row.payment_method || "Not specified",50)}. Ref: ${clean(row.payment_reference || "Not supplied",70)}. ${kampalaTimestamp(row.paid_at || row.updated_at || new Date())}.`,
+        message: `Tidori finance: PAYMENT RECEIVED (manually recorded). Service: Pastor appointment — ${clean(row.appointment_type,50)}. Payer: ${clean(row.full_name,70)}. Amount: ${clean(row.currency || "UGX",3)} ${Number(row.fee_amount || 0).toLocaleString()}. Method: ${clean(row.payment_method || "Not specified",50)}. Ref: ${clean(row.payment_reference || "Not supplied",70)}. ${kampalaTimestamp(row.paid_at || row.created_at || new Date())}.`,
         payload: { service: "Pastor appointment", payer: row.full_name, amount: row.fee_amount, currency: row.currency || "UGX", payment_method: row.payment_method, reference: row.payment_reference, status: "paid", recorded_by: access.user.id },
       });
       return json({ success: true, notification: result });

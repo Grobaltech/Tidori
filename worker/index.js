@@ -348,6 +348,237 @@ async function refreshSmsugHistory(env, history) {
   return history;
 }
 
+
+
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function kampalaTimestamp(value = new Date()) {
+  return new Intl.DateTimeFormat("en-UG", {
+    timeZone: "Africa/Kampala", dateStyle: "medium", timeStyle: "short", hour12: true,
+  }).format(new Date(value)) + " EAT";
+}
+
+async function sendTransactionalSms(env, phone, message, title = "Tidori Ministries") {
+  if (!env.SMSUG_API_KEY) throw new Error("SMSUG is not configured.");
+  const settings = await supabaseRequest(env, "sms_settings?select=is_enabled&limit=1");
+  if (settings?.[0]?.is_enabled !== true) throw new Error("SMS sending is disabled in Tidori settings.");
+  const response = await smsugRequest(env, "/sms", {
+    method: "POST",
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify({ title, message, contacts: [phone] }),
+  });
+  if (response.status !== "success" || !response.token) throw new Error(response.message || "SMSUG did not accept the message.");
+  await supabaseRequest(env, "sms_message_logs", {
+    method: "POST", headers: { prefer: "return=minimal" },
+    body: JSON.stringify([{
+      recipient_phone: phone,
+      message: title === "Tidori verification" ? "Tidori verification code [redacted]" : message,
+      status: String(response.state || "").toLowerCase() === "queued" ? "queued" : "sent",
+      provider: "smsug", provider_message_id: response.token,
+      provider_status: String(response.state || "sent").toLowerCase(),
+      provider_response: { token: response.token, state: response.state || null, category: title },
+    }]),
+  });
+  return response;
+}
+
+async function verificationApi(request, env, action) {
+  const access = await requireApplicant(request, env);
+  if (access.error) return access.error;
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  const input = await request.json().catch(() => null);
+  if (!input || typeof input !== "object") return json({ error: "Invalid verification request." }, 400);
+
+  if (action === "challenge") {
+    const applicationId = clean(input.application_id, 50);
+    const role = clean(input.contact_role, 20);
+    const phone = normaliseUgandanMobile(input.phone);
+    if (!/^[0-9a-f-]{36}$/i.test(applicationId) || !["applicant","parent_1","parent_2","guardian"].includes(role) || !phone) {
+      return json({ error: "Enter a valid phone number and contact details." }, 400);
+    }
+    const applications = await supabaseRequest(env,
+      \`bursary_applications?select=id,applicant_id,application_status& id=eq.\${encodeURIComponent(applicationId)}&limit=1\`.replace("& id=", "&id="));
+    const application = applications?.[0];
+    if (!application || application.applicant_id !== access.user.id || !["draft","awaiting_payment","submitted"].includes(application.application_status)) {
+      return json({ error: "This bursary application is not available for phone verification." }, 404);
+    }
+    const recent = await supabaseRequest(env,
+      \`verification_challenges?select=id&purpose=eq.phone_verification&destination=eq.\${encodeURIComponent(phone)}&created_at=gt.\${encodeURIComponent(new Date(Date.now()-60000).toISOString())}&consumed_at=is.null&limit=1\`);
+    if (recent?.length) return json({ error: "Please wait 60 seconds before requesting another code." }, 429);
+    const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+    const id = crypto.randomUUID();
+    const codeHash = await sha256Hex(\`\${id}:\${code}:\${env.SUPABASE_SERVICE_ROLE_KEY}\`);
+    await supabaseRequest(env, "verification_challenges", {
+      method: "POST", headers: { prefer: "return=minimal" },
+      body: JSON.stringify([{
+        id, purpose: "phone_verification", subject_user_id: access.user.id,
+        application_id: applicationId, contact_role: role, channel: "sms",
+        destination: phone, code_hash: codeHash,
+        expires_at: new Date(Date.now()+5*60*1000).toISOString(),
+        attempts: 0, max_attempts: 5,
+      }]),
+    });
+    try {
+      await sendTransactionalSms(env, phone, \`Your Tidori verification code is \${code}. It expires in 5 minutes. Do not share this code.\`, "Tidori verification");
+    } catch (error) {
+      await supabaseRequest(env, \`verification_challenges?id=eq.\${id}\`, {
+        method: "DELETE", headers: { prefer: "return=minimal" },
+      }).catch(() => {});
+      return json({ error: error.message || "Could not send the verification code." }, 502);
+    }
+    return json({ success: true, challenge_id: id, expires_in: 300, resend_after: 60 });
+  }
+
+  if (action === "verify") {
+    const challengeId = clean(input.challenge_id, 50);
+    const code = clean(input.code, 6);
+    if (!/^[0-9a-f-]{36}$/i.test(challengeId) || !/^[0-9]{6}$/.test(code)) {
+      return json({ error: "Enter the six-digit verification code." }, 400);
+    }
+    const rows = await supabaseRequest(env,
+      \`verification_challenges?select=id,purpose,subject_user_id,application_id,contact_role,destination,code_hash,expires_at,attempts,max_attempts,consumed_at&id=eq.\${encodeURIComponent(challengeId)}&limit=1\`);
+    const challenge = rows?.[0];
+    if (!challenge || challenge.subject_user_id !== access.user.id || challenge.purpose !== "phone_verification") {
+      return json({ error: "This verification request is invalid. Request a new code." }, 404);
+    }
+    if (challenge.consumed_at) return json({ error: "This code has already been used. Request a new one." }, 409);
+    if (new Date(challenge.expires_at).getTime() <= Date.now()) return json({ error: "This code has expired. Request a new one." }, 410);
+    if (Number(challenge.attempts) >= Number(challenge.max_attempts)) return json({ error: "Too many incorrect attempts. Request a new code." }, 429);
+    const expected = await sha256Hex(\`\${challenge.id}:\${code}:\${env.SUPABASE_SERVICE_ROLE_KEY}\`);
+    if (expected !== challenge.code_hash) {
+      await supabaseRequest(env, \`verification_challenges?id=eq.\${challenge.id}&attempts=eq.\${challenge.attempts}&consumed_at=is.null\`, {
+        method: "PATCH", headers: { prefer: "return=minimal" },
+        body: JSON.stringify({ attempts: Number(challenge.attempts) + 1 }),
+      });
+      return json({ error: \`Incorrect code. \${Math.max(0, Number(challenge.max_attempts)-Number(challenge.attempts)-1)} attempts remaining.\` }, 400);
+    }
+    const consumed = await supabaseRequest(env,
+      \`verification_challenges?id=eq.\${challenge.id}&consumed_at=is.null&attempts=eq.\${challenge.attempts}\`, {
+        method: "PATCH", headers: { prefer: "return=representation" },
+        body: JSON.stringify({ consumed_at: new Date().toISOString() }),
+      });
+    if (!consumed?.length) return json({ error: "This code has already been used. Request a new one." }, 409);
+    await supabaseRequest(env, "verified_contacts", {
+      method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify([{
+        user_id: access.user.id, application_id: challenge.application_id,
+        contact_role: challenge.contact_role, phone_e164: challenge.destination,
+        challenge_id: challenge.id, verified_at: new Date().toISOString(),
+      }]),
+    });
+    const timestampField = ({
+      applicant: "applicant_phone_verified_at",
+      parent_1: "parent1_phone_verified_at",
+      parent_2: "parent2_phone_verified_at",
+      guardian: "guardian_phone_verified_at",
+    })[challenge.contact_role];
+    await supabaseRequest(env, \`bursary_applications?id=eq.\${encodeURIComponent(challenge.application_id)}&applicant_id=eq.\${encodeURIComponent(access.user.id)}\`, {
+      method: "PATCH", headers: { prefer: "return=minimal" },
+      body: JSON.stringify({ [timestampField]: new Date().toISOString() }),
+    });
+    return json({ success: true, contact_role: challenge.contact_role, phone: challenge.destination, verified_at: new Date().toISOString() });
+  }
+  return json({ error: "Unknown verification action." }, 404);
+}
+
+async function dispatchDirectorEvent(env, event) {
+  try {
+    const settingsRows = await supabaseRequest(env, "director_notification_settings?select=recipient_name,recipient_phone,application_notifications_enabled,financial_notifications_enabled& id=eq.1&limit=1".replace("& id=", "&id="));
+    const settings = settingsRows?.[0];
+    if (!settings) return { skipped: true, reason: "Director recipient is not configured." };
+    const applicationEvent = event.event_type === "application_submitted";
+    if (applicationEvent ? !settings.application_notifications_enabled : !settings.financial_notifications_enabled) return { skipped: true, reason: "This notification category is disabled." };
+    const phone = normaliseUgandanMobile(settings.recipient_phone);
+    if (!phone) return { skipped: true, reason: "Director phone number is not configured." };
+    const idempotencyKey = clean(event.idempotency_key, 200);
+    if (!idempotencyKey) return { skipped: true, reason: "Missing event idempotency key." };
+    const created = await supabaseRequest(env, "notification_outbox", {
+      method: "POST", headers: { prefer: "resolution=ignore-duplicates,return=representation" },
+      body: JSON.stringify([{
+        event_type: event.event_type, source_table: event.source_table,
+        source_id: String(event.source_id), idempotency_key: idempotencyKey,
+        recipient_phone: phone, message: clean(event.message, 1000),
+        event_payload: event.payload || {}, status: "pending",
+      }]),
+    });
+    const row = created?.[0];
+    if (!row) return { duplicate: true };
+    try {
+      await sendTransactionalSms(env, phone, row.message, "Tidori Director alert");
+      await supabaseRequest(env, \`notification_outbox?id=eq.\${row.id}\`, {
+        method: "PATCH", headers: { prefer: "return=minimal" },
+        body: JSON.stringify({ status: "sent", attempts: 1, sent_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
+      });
+      return { sent: true };
+    } catch (error) {
+      await supabaseRequest(env, \`notification_outbox?id=eq.\${row.id}\`, {
+        method: "PATCH", headers: { prefer: "return=minimal" },
+        body: JSON.stringify({ status: "failed", attempts: 1, last_error: clean(error.message, 500), updated_at: new Date().toISOString() }),
+      });
+      return { sent: false, error: error.message };
+    }
+  } catch (error) {
+    console.error("Director notification dispatch failed:", error.message);
+    return { sent: false, error: error.message };
+  }
+}
+
+async function directorNotificationsApi(request, env) {
+  const access = await requireSuperAdmin(request, env);
+  if (access.error) return access.error;
+  try {
+    if (request.method === "GET") {
+      const [settings, history] = await Promise.all([
+        supabaseRequest(env, "director_notification_settings?select=*&id=eq.1&limit=1"),
+        supabaseRequest(env, "notification_outbox?select=id,event_type,source_table,source_id,recipient_phone,message,status,attempts,last_error,created_at,sent_at&order=created_at.desc&limit=50"),
+      ]);
+      return json({ settings: settings?.[0] || null, history: history || [], smsConfigured: Boolean(env.SMSUG_API_KEY) });
+    }
+    if (request.method === "POST") {
+      const input = await request.json().catch(() => null);
+      if (input?.action === "retry") {
+        const id = clean(input.id, 50);
+        const rows = await supabaseRequest(env, \`notification_outbox?select=*&id=eq.\${encodeURIComponent(id)}&status=eq.failed&limit=1\`);
+        const row = rows?.[0];
+        if (!row) return json({ error: "No failed notification was found." }, 404);
+        const sent = await sendTransactionalSms(env, row.recipient_phone, row.message, "Tidori Director alert");
+        await supabaseRequest(env, \`notification_outbox?id=eq.\${row.id}\`, {
+          method: "PATCH", headers: { prefer: "return=minimal" },
+          body: JSON.stringify({ status: "sent", attempts: Number(row.attempts||0)+1, provider_message_id: sent.token, sent_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }),
+        });
+        return json({ success: true });
+      }
+      const recipientName = clean(input?.recipient_name, 120);
+      const recipientPhone = normaliseUgandanMobile(input?.recipient_phone);
+      if (!recipientName || !recipientPhone) return json({ error: "Enter the Director's name and a valid Ugandan phone number." }, 400);
+      const update = {
+        id: 1, recipient_name: recipientName, recipient_phone: recipientPhone,
+        application_notifications_enabled: input.application_notifications_enabled === true,
+        financial_notifications_enabled: input.financial_notifications_enabled === true,
+        updated_by: access.user.id, updated_at: new Date().toISOString(),
+      };
+      await supabaseRequest(env, "director_notification_settings?on_conflict=id", {
+        method: "POST", headers: { prefer: "resolution=merge-duplicates,return=representation" },
+        body: JSON.stringify(update),
+      });
+      return json({ success: true, settings: update });
+    }
+    if (request.method === "PATCH") {
+      const input = await request.json().catch(() => null);
+      const id = clean(input?.id, 50);
+      const rows = await supabaseRequest(env, \`notification_outbox?select=*&id=eq.\${encodeURIComponent(id)}&limit=1\`);
+      if (!rows?.[0]) return json({ error: "Notification record not found." }, 404);
+      return json({ notification: rows[0] });
+    }
+    return json({ error: "Method not allowed." }, 405);
+  } catch (error) {
+    return json({ error: error.message || "Could not manage Director notifications." }, 502);
+  }
+}
+
 async function adminSmsSettings(request, env) {
   const missing = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"].filter(key => !env[key]);
   if (missing.length) return json({ error: "SMS settings are not configured on the Worker.", missing }, 503);
@@ -1016,27 +1247,18 @@ async function bursaryApplicantApi(request, env) {
   if (access.error) return access.error;
   const user = access.user;
   if (request.method === "GET") {
-    let rows = await supabaseRequest(env, `bursary_applications?select=*&applicant_id=eq.${encodeURIComponent(user.id)}&order=created_at.desc`);
-    // TEMPORARY ACCESS MODE: make the application form available while Pesapal
-    // verification is being repaired. Drafts remain payment_status=pending so
-    // they are never mistaken for verified/paid applications.
+    let rows = await supabaseRequest(env, \`bursary_applications?select=*&applicant_id=eq.\${encodeURIComponent(user.id)}&order=created_at.desc\`);
     const hasOpenApplication = (rows || []).some((row) =>
       row.payment_status === "paid" || row.application_status === "draft" || row.application_status === "submitted"
     );
     if (!hasOpenApplication) {
-      const draftReference = `TIDORI-BURSARY-DRAFT-${crypto.randomUUID()}`;
+      const draftReference = \`TIDORI-BURSARY-DRAFT-\${crypto.randomUUID()}\`;
       const created = await supabaseRequest(env, "bursary_applications", {
-        method: "POST",
-        headers: { prefer: "return=representation" },
+        method: "POST", headers: { prefer: "return=representation" },
         body: JSON.stringify([{
-          applicant_id: user.id,
-          applicant_name: clean(user.user_metadata?.full_name || user.email || "Applicant"),
-          applicant_email: clean(user.email || "", 254),
-          application_fee: 11000,
-          currency: "UGX",
-          payment_status: "pending",
-          application_status: "draft",
-          merchant_reference: draftReference,
+          applicant_id: user.id, applicant_name: clean(user.user_metadata?.full_name || user.email || "Applicant"),
+          applicant_email: clean(user.email || "", 254), application_fee: 11000, currency: "UGX",
+          payment_status: "pending", application_status: "draft", merchant_reference: draftReference,
         }]),
       });
       if (created?.[0]) rows = [created[0], ...(rows || [])];
@@ -1046,26 +1268,77 @@ async function bursaryApplicantApi(request, env) {
   const input = await request.json().catch(() => null);
   if (!input || typeof input !== "object") return json({ error: "Invalid application data." }, 400);
   const id = clean(input.application_id, 50);
-  const rows = await supabaseRequest(env, `bursary_applications?select=id,payment_status,application_status& id=eq.${encodeURIComponent(id)}&applicant_id=eq.${encodeURIComponent(user.id)}&limit=1`.replace("& id=", "&id="));
+  const rows = await supabaseRequest(env, \`bursary_applications?select=id,payment_status,application_status&id=eq.\${encodeURIComponent(id)}&applicant_id=eq.\${encodeURIComponent(user.id)}&limit=1\`);
   const application = rows?.[0];
   if (!application) return json({ error: "Application not found." }, 404);
   const temporaryDraftAccess = application.application_status === "draft";
-  if (application.payment_status !== "paid" && !temporaryDraftAccess) {
-    return json({ error: "This application is not eligible for submission." }, 402);
+  if (application.payment_status !== "paid" && !temporaryDraftAccess) return json({ error: "This application is not eligible for submission." }, 402);
+
+  const required = ["applicant_name","class_applied_for","level_applied_for","region","district","county","subcounty","parish","village","former_school","stipulated_results","first_choice","option_one","option_two","national_id_number","national_id_document_path","passport_photo_path"];
+  for (const field of required) if (!clean(input[field], 500)) return json({ error: \`Please complete \${field.replaceAll("_", " ")}.\` }, 400);
+  const contactType = clean(input.responsible_contact_type, 20);
+  if (!["parents","guardian"].includes(contactType)) return json({ error: "Choose whether the responsible contact is a parent or guardian." }, 400);
+  const applicantPhone = input.applicant_phone ? normaliseUgandanMobile(input.applicant_phone) : null;
+  if (input.applicant_phone && !applicantPhone) return json({ error: "Enter a valid applicant phone number or leave it blank." }, 400);
+  const contacts = [];
+  if (applicantPhone) contacts.push({ role: "applicant", phone: applicantPhone });
+  if (contactType === "parents") {
+    const p1Name = clean(input.parent1_name, 160);
+    const p1Phone = normaliseUgandanMobile(input.parent1_phone);
+    const p2Name = clean(input.parent2_name, 160);
+    const p2Phone = normaliseUgandanMobile(input.parent2_phone);
+    if (!p1Name || !p1Phone) return json({ error: "Enter at least one parent's name and phone number." }, 400);
+    if ((p2Name && !p2Phone) || (!p2Name && p2Phone)) return json({ error: "If you add a second parent, enter both their name and phone number." }, 400);
+    if (!p1Phone) return json({ error: "Enter a valid first parent's phone number." }, 400);
+    contacts.push({ role: "parent_1", phone: p1Phone });
+    if (p2Phone) contacts.push({ role: "parent_2", phone: p2Phone });
+  } else {
+    const guardianName = clean(input.guardian_name, 160);
+    const guardianPhone = normaliseUgandanMobile(input.guardian_contact);
+    if (!guardianName || !guardianPhone) return json({ error: "Enter the guardian's name and a valid phone number." }, 400);
+    contacts.push({ role: "guardian", phone: guardianPhone });
   }
-  const required = ["applicant_name","class_applied_for","level_applied_for","guardian_name","guardian_contact","region","district","county","subcounty","parish","village","former_school","stipulated_results","first_choice","option_one","option_two","national_id_number","national_id_document_path","passport_photo_path"];
-  for (const field of required) if (!clean(input[field], 500)) return json({ error: `Please complete ${field.replaceAll("_", " ")}.` }, 400);
+  for (const contact of contacts) {
+    const verified = await supabaseRequest(env,
+      \`verified_contacts?select=id&application_id=eq.\${encodeURIComponent(id)}&contact_role=eq.\${contact.role}&phone_e164=eq.\${encodeURIComponent(contact.phone)}&limit=1\`);
+    if (!verified?.length) {
+      const label = contact.role.replaceAll("_", " ");
+      return json({ error: \`Verify the \${label} phone number before submitting the application.\` }, 400);
+    }
+  }
   const nationalId = clean(input.national_id_number, 20).toUpperCase().replace(/\s/g, "");
   if (!/^[A-Z0-9]{8,20}$/.test(nationalId)) return json({ error: "Enter a valid National Identification Number." }, 400);
   const patch = {};
   for (const field of required) patch[field] = field === "national_id_number" ? nationalId : clean(input[field], field === "stipulated_results" ? 3000 : 500);
-  for (const field of ["guardian_email","applicant_photo_url","national_id_document_path","passport_photo_path"]) if (input[field] !== undefined) patch[field] = clean(input[field], 500) || null;
+  patch.responsible_contact_type = contactType;
+  patch.applicant_phone = applicantPhone;
+  if (contactType === "parents") {
+    patch.parent1_name = clean(input.parent1_name, 160);
+    patch.parent1_phone = normaliseUgandanMobile(input.parent1_phone);
+    patch.parent2_name = clean(input.parent2_name, 160) || null;
+    patch.parent2_phone = normaliseUgandanMobile(input.parent2_phone) || null;
+    patch.guardian_name = null; patch.guardian_contact = null; patch.guardian_email = null;
+  } else {
+    patch.guardian_name = clean(input.guardian_name, 160);
+    patch.guardian_contact = normaliseUgandanMobile(input.guardian_contact);
+    patch.guardian_email = clean(input.guardian_email, 200) || null;
+    patch.parent1_name = null; patch.parent1_phone = null; patch.parent2_name = null; patch.parent2_phone = null;
+  }
+  for (const field of ["applicant_photo_url","national_id_document_path","passport_photo_path"]) if (input[field] !== undefined) patch[field] = clean(input[field], 500) || null;
   patch.application_status = "submitted";
   patch.submitted_at = new Date().toISOString();
   const paymentFilter = temporaryDraftAccess ? "application_status=eq.draft" : "payment_status=eq.paid";
-  const updated = await supabaseRequest(env, `bursary_applications?id=eq.${encodeURIComponent(id)}&applicant_id=eq.${encodeURIComponent(user.id)}&${paymentFilter}`, {
+  const updated = await supabaseRequest(env, \`bursary_applications?id=eq.\${encodeURIComponent(id)}&applicant_id=eq.\${encodeURIComponent(user.id)}&\${paymentFilter}\`, {
     method: "PATCH", headers: { prefer: "return=representation" }, body: JSON.stringify(patch),
   });
+  if (updated?.[0]) {
+    await dispatchDirectorEvent(env, {
+      event_type: "application_submitted", source_table: "bursary_applications", source_id: id,
+      idempotency_key: \`application_submitted:bursary_applications:\${id}\`,
+      message: \`Tidori: New bursary application received. Applicant: \${clean(patch.applicant_name,80)}. Ref: \${clean(updated[0].application_serial || updated[0].merchant_reference,50)}. Programme: \${clean(patch.class_applied_for,50)} / \${clean(patch.level_applied_for,50)}. \${kampalaTimestamp(patch.submitted_at)}. Please review the admin dashboard.\`,
+      payload: { applicant_name: patch.applicant_name, application_id: id, application_reference: updated[0].application_serial || updated[0].merchant_reference },
+    });
+  }
   return json({ success: Boolean(updated?.length), application: updated?.[0] || null });
 }
 
@@ -1866,6 +2139,9 @@ export default {
       if (url.pathname === "/api/admin/sms" && ["GET", "POST"].includes(request.method)) {
         return await adminSmsApi(request, env);
       }
+      if (url.pathname === "/api/verification/challenge" && request.method === "POST") return await verificationApi(request, env, "challenge");
+      if (url.pathname === "/api/verification/verify" && request.method === "POST") return await verificationApi(request, env, "verify");
+      if (url.pathname === "/api/admin/director-notifications" && ["GET", "POST", "PATCH"].includes(request.method)) return await directorNotificationsApi(request, env);
       if (url.pathname === "/api/admin/sms-settings" && ["GET", "PATCH"].includes(request.method)) {
         return await adminSmsSettings(request, env);
       }

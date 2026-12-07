@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '../../lib/supabase';
+import { supabase } from '../lib/supabase';
 import { FaBell, FaCheckCircle, FaExclamationTriangle, FaRedoAlt } from 'react-icons/fa';
 
 export default function DirectorNotificationsPage({ role }) {

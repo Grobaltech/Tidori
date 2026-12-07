@@ -30,6 +30,19 @@ export default function MfaSecurityPage() {
   const [challengeId, setChallengeId] = useState('');
   const [resendIn, setResendIn] = useState(0);
 
+  const attachVerifiedPhoneToAccount = async () => {
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError || !sessionData?.session?.access_token) throw new Error('Your session expired. Sign in again before saving the verified number.');
+    const response = await fetch('/api/auth/attach-verified-phone', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${sessionData.session.access_token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.success !== true) throw new Error(result.error || 'The verified number could not be attached to your Tidori account.');
+    return result;
+  };
+
   useEffect(() => {
     if (resendIn <= 0) return undefined;
     const timer = window.setTimeout(() => setResendIn(value => Math.max(0, value - 1)), 1000);
@@ -66,7 +79,7 @@ export default function MfaSecurityPage() {
           || (factors?.phone || []).find(item => item.status === 'unverified');
         let activePhoneFactor = phoneFactor;
         if (!activePhoneFactor) {
-          const phone = normalizeUgandanPhone(profile.phone);
+          const phone = normalizeUgandanPhone(profile.phone || auth.user.phone);
           if (!phone) {
             if (!active) return;
             setPhoneInput(profile.phone || '');
@@ -88,6 +101,10 @@ export default function MfaSecurityPage() {
         const hasVerifiedPhone = (factors?.phone || []).some(item => item.status === 'verified');
         const hasVerifiedTotp = (factors?.totp || []).some(item => item.status === 'verified');
         if (assurance?.currentLevel === 'aal2' && hasVerifiedPhone && !hasVerifiedTotp) {
+          const verifiedPhone = normalizeUgandanPhone(activePhoneFactor.phone || profile.phone || auth.user.phone);
+          if (verifiedPhone && (normalizeUgandanPhone(profile.phone) !== verifiedPhone || normalizeUgandanPhone(auth.user.phone) !== verifiedPhone)) {
+            await attachVerifiedPhoneToAccount();
+          }
           navigate('/admin', { replace: true });
           return;
         }
@@ -127,10 +144,7 @@ export default function MfaSecurityPage() {
         factorId, challengeId, code: code.trim(),
       });
       if (verifyError) throw verifyError;
-      if (enrolledPhone && userId) {
-        const { error: profileUpdateError } = await supabase.from('profiles').update({ phone: enrolledPhone }).eq('id', userId);
-        if (profileUpdateError) throw new Error(`SMS was verified, but the profile phone number could not be saved: ${profileUpdateError.message}`);
-      }
+      await attachVerifiedPhoneToAccount();
       const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
       if (listError) throw listError;
       for (const factor of (factors?.totp || [])) {

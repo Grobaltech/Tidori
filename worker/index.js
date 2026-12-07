@@ -566,6 +566,23 @@ async function dispatchDirectorEvent(env, event) {
 }
 
 
+async function markInvitationAcceptedApi(request, env) {
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  const access = await requireApplicant(request, env);
+  if (access.error) return access.error;
+  const rows = await supabaseRequest(env,
+    `account_invitations?select=id&invited_user_id=eq.${encodeURIComponent(access.user.id)}&status=eq.sent&limit=10`);
+  if (rows?.length) {
+    await supabaseRequest(env,
+      `account_invitations?invited_user_id=eq.${encodeURIComponent(access.user.id)}&status=eq.sent`, {
+        method: "PATCH", headers: { prefer: "return=minimal" },
+        body: JSON.stringify({ status: "accepted", accepted_at: new Date().toISOString() }),
+      });
+    await recordSecurityAudit(env, { actor_user_id: access.user.id, subject_user_id: access.user.id, event_type: "invitation_accepted", details: { invitation_count: rows.length } });
+  }
+  return json({ success: true });
+}
+
 async function manualFinancialEventApi(request, env) {
   const access = await requireSmsAdmin(request, env);
   if (access.error) return access.error;
@@ -2259,6 +2276,7 @@ export default {
       if (url.pathname === "/api/verification/verify" && request.method === "POST") return await verificationApi(request, env, "verify");
       if (url.pathname === "/api/admin/director-notifications" && ["GET", "POST", "PATCH"].includes(request.method)) return await directorNotificationsApi(request, env);
       if (url.pathname === "/api/admin/financial-event" && request.method === "POST") return await manualFinancialEventApi(request, env);
+      if (url.pathname === "/api/invitations/accept" && request.method === "POST") return await markInvitationAcceptedApi(request, env);
       if (url.pathname === "/api/admin/sms-settings" && ["GET", "PATCH"].includes(request.method)) {
         return await adminSmsSettings(request, env);
       }

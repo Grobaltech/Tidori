@@ -451,7 +451,7 @@ async function verificationApi(request, env, action) {
       }]),
     });
     try {
-      await sendTransactionalSms(env, phone, `Your Tidori verification code is ${code}. It expires in 5 minutes. Do not share this code.`, "Tidori verification");
+      await sendTransactionalSms(env, phone, `Your Tidori verification code is ${code}. It expires in 5 minutes. Do not share this code.`, "Tidori verification", id);
     } catch (error) {
       await supabaseRequest(env, `verification_challenges?id=eq.${id}`, {
         method: "DELETE", headers: { prefer: "return=minimal" },
@@ -546,10 +546,10 @@ async function dispatchDirectorEvent(env, event) {
     const row = created?.[0];
     if (!row) return { duplicate: true };
     try {
-      await sendTransactionalSms(env, phone, row.message, "Tidori Director alert");
+      const smsResult = await sendTransactionalSms(env, phone, row.message, "Tidori Director alert", row.idempotency_key);
       await supabaseRequest(env, `notification_outbox?id=eq.${row.id}`, {
         method: "PATCH", headers: { prefer: "return=minimal" },
-        body: JSON.stringify({ status: "sent", attempts: 1, provider_message_id: null, sent_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
+        body: JSON.stringify({ status: "sent", attempts: 1, provider_message_id: smsResult.token || null, sent_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
       });
       return { sent: true };
     } catch (error) {

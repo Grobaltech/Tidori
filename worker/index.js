@@ -220,20 +220,30 @@ async function adminSmsApi(request, env) {
 
   const input = await request.json().catch(() => null);
   const message = clean(input?.message, 1000);
+  const testPhone = input?.testPhone ? normaliseUgandanMobile(input.testPhone) : null;
   if (!message) return json({ error: "Enter a message before sending." }, 400);
   if (message.length > 1000) return json({ error: "Messages must not exceed 1,000 characters." }, 400);
+  if (input?.testPhone && !testPhone) return json({ error: "Enter a valid Ugandan test number, such as 07XXXXXXXX or +2567XXXXXXXX." }, 400);
 
   try {
-    const profiles = await supabaseRequest(env,
-      "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000"
-    );
-    const byPhone = new Map();
-    for (const profile of profiles || []) {
-      const phone = normaliseUgandanMobile(profile.phone);
-      if (phone && !byPhone.has(phone)) byPhone.set(phone, profile.id);
+    let recipients;
+    let eligibleCount = 0;
+    if (testPhone) {
+      // A test send is deliberately limited to one explicitly supplied number.
+      recipients = [[testPhone, null]];
+    } else {
+      const profiles = await supabaseRequest(env,
+        "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000"
+      );
+      const byPhone = new Map();
+      for (const profile of profiles || []) {
+        const phone = normaliseUgandanMobile(profile.phone);
+        if (phone && !byPhone.has(phone)) byPhone.set(phone, profile.id);
+      }
+      eligibleCount = byPhone.size;
+      recipients = [...byPhone.entries()].slice(0, 500);
+      if (!recipients.length) return json({ error: "There are no active members or leaders with a valid Ugandan number and SMS consent." }, 400);
     }
-    const recipients = [...byPhone.entries()].slice(0, 500);
-    if (!recipients.length) return json({ error: "There are no active members or leaders with a valid Ugandan number and SMS consent." }, 400);
     if (!env.AT_API_KEY || !env.AT_USERNAME) return json({ error: "Africa's Talking credentials are missing." }, 503);
 
     const endpoint = String(env.AT_ENV || "sandbox").toLowerCase() !== "production"
@@ -294,8 +304,11 @@ async function adminSmsApi(request, env) {
       total: recipients.length,
       sent,
       failed,
-      capped: byPhone.size > recipients.length,
-      message: `SMS campaign processed: ${sent} accepted by Africa's Talking, ${failed} failed.`,
+      capped: !testPhone && eligibleCount > recipients.length,
+      test: Boolean(testPhone),
+      message: testPhone
+        ? `Test SMS to ${testPhone}: ${sent ? "accepted by Africa's Talking" : "not accepted"}.`
+        : `SMS campaign processed: ${sent} accepted by Africa's Talking, ${failed} failed.`,
     });
   } catch (error) {
     console.error("Tidori SMS campaign failed:", error);

@@ -429,17 +429,17 @@ async function verificationApi(request, env, action) {
       return json({ error: "Enter a valid phone number and contact details." }, 400);
     }
     const applications = await supabaseRequest(env,
-      \`bursary_applications?select=id,applicant_id,application_status& id=eq.\${encodeURIComponent(applicationId)}&limit=1\`.replace("& id=", "&id="));
+      `bursary_applications?select=id,applicant_id,application_status& id=eq.${encodeURIComponent(applicationId)}&limit=1`.replace("& id=", "&id="));
     const application = applications?.[0];
     if (!application || application.applicant_id !== access.user.id || !["draft","awaiting_payment","submitted"].includes(application.application_status)) {
       return json({ error: "This bursary application is not available for phone verification." }, 404);
     }
     const recent = await supabaseRequest(env,
-      \`verification_challenges?select=id&purpose=eq.phone_verification&destination=eq.\${encodeURIComponent(phone)}&created_at=gt.\${encodeURIComponent(new Date(Date.now()-60000).toISOString())}&limit=1\`);
+      `verification_challenges?select=id&purpose=eq.phone_verification&destination=eq.${encodeURIComponent(phone)}&created_at=gt.${encodeURIComponent(new Date(Date.now()-60000).toISOString())}&limit=1`);
     if (recent?.length) return json({ error: "Please wait 60 seconds before requesting another code." }, 429);
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
     const id = crypto.randomUUID();
-    const codeHash = await sha256Hex(\`\${id}:\${code}:\${env.SUPABASE_SERVICE_ROLE_KEY}\`);
+    const codeHash = await sha256Hex(`${id}:${code}:${env.SUPABASE_SERVICE_ROLE_KEY}`);
     await supabaseRequest(env, "verification_challenges", {
       method: "POST", headers: { prefer: "return=minimal" },
       body: JSON.stringify([{
@@ -451,9 +451,9 @@ async function verificationApi(request, env, action) {
       }]),
     });
     try {
-      await sendTransactionalSms(env, phone, \`Your Tidori verification code is \${code}. It expires in 5 minutes. Do not share this code.\`, "Tidori verification");
+      await sendTransactionalSms(env, phone, `Your Tidori verification code is ${code}. It expires in 5 minutes. Do not share this code.`, "Tidori verification");
     } catch (error) {
-      await supabaseRequest(env, \`verification_challenges?id=eq.\${id}\`, {
+      await supabaseRequest(env, `verification_challenges?id=eq.${id}`, {
         method: "DELETE", headers: { prefer: "return=minimal" },
       }).catch(() => {});
       return json({ error: error.message || "Could not send the verification code." }, 502);
@@ -469,7 +469,7 @@ async function verificationApi(request, env, action) {
       return json({ error: "Enter the six-digit verification code." }, 400);
     }
     const rows = await supabaseRequest(env,
-      \`verification_challenges?select=id,purpose,subject_user_id,application_id,contact_role,destination,code_hash,expires_at,attempts,max_attempts,consumed_at&id=eq.\${encodeURIComponent(challengeId)}&limit=1\`);
+      `verification_challenges?select=id,purpose,subject_user_id,application_id,contact_role,destination,code_hash,expires_at,attempts,max_attempts,consumed_at&id=eq.${encodeURIComponent(challengeId)}&limit=1`);
     const challenge = rows?.[0];
     if (!challenge || challenge.subject_user_id !== access.user.id || challenge.purpose !== "phone_verification") {
       return json({ error: "This verification request is invalid. Request a new code." }, 404);
@@ -477,16 +477,16 @@ async function verificationApi(request, env, action) {
     if (challenge.consumed_at) return json({ error: "This code has already been used. Request a new one." }, 409);
     if (new Date(challenge.expires_at).getTime() <= Date.now()) return json({ error: "This code has expired. Request a new one." }, 410);
     if (Number(challenge.attempts) >= Number(challenge.max_attempts)) return json({ error: "Too many incorrect attempts. Request a new code." }, 429);
-    const expected = await sha256Hex(\`\${challenge.id}:\${code}:\${env.SUPABASE_SERVICE_ROLE_KEY}\`);
+    const expected = await sha256Hex(`${challenge.id}:${code}:${env.SUPABASE_SERVICE_ROLE_KEY}`);
     if (expected !== challenge.code_hash) {
-      await supabaseRequest(env, \`verification_challenges?id=eq.\${challenge.id}&attempts=eq.\${challenge.attempts}&consumed_at=is.null\`, {
+      await supabaseRequest(env, `verification_challenges?id=eq.${challenge.id}&attempts=eq.${challenge.attempts}&consumed_at=is.null`, {
         method: "PATCH", headers: { prefer: "return=minimal" },
         body: JSON.stringify({ attempts: Number(challenge.attempts) + 1 }),
       });
-      return json({ error: \`Incorrect code. \${Math.max(0, Number(challenge.max_attempts)-Number(challenge.attempts)-1)} attempts remaining.\` }, 400);
+      return json({ error: `Incorrect code. ${Math.max(0, Number(challenge.max_attempts)-Number(challenge.attempts)-1)} attempts remaining.` }, 400);
     }
     const consumed = await supabaseRequest(env,
-      \`verification_challenges?id=eq.\${challenge.id}&consumed_at=is.null&attempts=eq.\${challenge.attempts}\`, {
+      `verification_challenges?id=eq.${challenge.id}&consumed_at=is.null&attempts=eq.${challenge.attempts}`, {
         method: "PATCH", headers: { prefer: "return=representation" },
         body: JSON.stringify({ consumed_at: new Date().toISOString() }),
       });
@@ -513,7 +513,7 @@ async function verificationApi(request, env, action) {
       parent_2: "parent2_phone_verified_at",
       guardian: "guardian_phone_verified_at",
     })[challenge.contact_role];
-    await supabaseRequest(env, \`bursary_applications?id=eq.\${encodeURIComponent(challenge.application_id)}&applicant_id=eq.\${encodeURIComponent(access.user.id)}\`, {
+    await supabaseRequest(env, `bursary_applications?id=eq.${encodeURIComponent(challenge.application_id)}&applicant_id=eq.${encodeURIComponent(access.user.id)}`, {
       method: "PATCH", headers: { prefer: "return=minimal" },
       body: JSON.stringify({ [timestampField]: new Date().toISOString() }),
     });
@@ -547,13 +547,13 @@ async function dispatchDirectorEvent(env, event) {
     if (!row) return { duplicate: true };
     try {
       await sendTransactionalSms(env, phone, row.message, "Tidori Director alert");
-      await supabaseRequest(env, \`notification_outbox?id=eq.\${row.id}\`, {
+      await supabaseRequest(env, `notification_outbox?id=eq.${row.id}`, {
         method: "PATCH", headers: { prefer: "return=minimal" },
         body: JSON.stringify({ status: "sent", attempts: 1, provider_message_id: null, sent_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
       });
       return { sent: true };
     } catch (error) {
-      await supabaseRequest(env, \`notification_outbox?id=eq.\${row.id}\`, {
+      await supabaseRequest(env, `notification_outbox?id=eq.${row.id}`, {
         method: "PATCH", headers: { prefer: "return=minimal" },
         body: JSON.stringify({ status: "failed", attempts: 1, last_error: clean(error.message, 500), updated_at: new Date().toISOString() }),
       });
@@ -596,25 +596,25 @@ async function manualFinancialEventApi(request, env) {
   try {
     if (table === "appointments") {
       const rows = await supabaseRequest(env,
-        \`appointments?select=id,full_name,appointment_type,fee_amount,currency,payment_status,payment_method,payment_reference,paid_at,updated_at& id=eq.\${encodeURIComponent(id)}&limit=1\`.replace("& id=", "&id="));
+        `appointments?select=id,full_name,appointment_type,fee_amount,currency,payment_status,payment_method,payment_reference,paid_at,updated_at& id=eq.${encodeURIComponent(id)}&limit=1`.replace("& id=", "&id="));
       const row = rows?.[0];
       if (!row || row.payment_status !== "paid") return json({ error: "The appointment payment is not recorded as paid." }, 409);
-      const eventKey = \`manual_payment_recorded:appointments:\${row.id}:\${clean(row.payment_reference || row.paid_at || "paid",100)}\`;
+      const eventKey = `manual_payment_recorded:appointments:${row.id}:${clean(row.payment_reference || row.paid_at || "paid",100)}`;
       const result = await dispatchDirectorEvent(env, {
         event_type: "manual_payment_recorded", source_table: table, source_id: id, idempotency_key: eventKey,
-        message: \`Tidori finance: PAYMENT RECEIVED (manually recorded). Service: Pastor appointment — \${clean(row.appointment_type,50)}. Payer: \${clean(row.full_name,70)}. Amount: \${clean(row.currency || "UGX",3)} \${Number(row.fee_amount || 0).toLocaleString()}. Method: \${clean(row.payment_method || "Not specified",50)}. Ref: \${clean(row.payment_reference || "Not supplied",70)}. \${kampalaTimestamp(row.paid_at || row.updated_at || new Date())}.\`,
+        message: `Tidori finance: PAYMENT RECEIVED (manually recorded). Service: Pastor appointment — ${clean(row.appointment_type,50)}. Payer: ${clean(row.full_name,70)}. Amount: ${clean(row.currency || "UGX",3)} ${Number(row.fee_amount || 0).toLocaleString()}. Method: ${clean(row.payment_method || "Not specified",50)}. Ref: ${clean(row.payment_reference || "Not supplied",70)}. ${kampalaTimestamp(row.paid_at || row.updated_at || new Date())}.`,
         payload: { service: "Pastor appointment", payer: row.full_name, amount: row.fee_amount, currency: row.currency || "UGX", payment_method: row.payment_method, reference: row.payment_reference, status: "paid", recorded_by: access.user.id },
       });
       return json({ success: true, notification: result });
     }
     const rows = await supabaseRequest(env,
-      \`finance_expenses?select=id,expense_date,category,description,amount,currency,payment_method,reference,created_at& id=eq.\${encodeURIComponent(id)}&limit=1\`.replace("& id=", "&id="));
+      `finance_expenses?select=id,expense_date,category,description,amount,currency,payment_method,reference,created_at& id=eq.${encodeURIComponent(id)}&limit=1`.replace("& id=", "&id="));
     const row = rows?.[0];
     if (!row) return json({ error: "The financial expense record was not found." }, 404);
     const result = await dispatchDirectorEvent(env, {
       event_type: "expense_recorded", source_table: table, source_id: id,
-      idempotency_key: \`expense_recorded:finance_expenses:\${row.id}\`,
-      message: \`Tidori finance: EXPENSE RECORDED. Category/service: \${clean(row.category,60)}. Details: \${clean(row.description,90)}. Amount: \${clean(row.currency || "UGX",3)} \${Number(row.amount || 0).toLocaleString()}. Method: \${clean(row.payment_method || "Not specified",50)}. Ref: \${clean(row.reference || "Not supplied",70)}. Date: \${clean(row.expense_date,30)}. Recorded: \${kampalaTimestamp(row.created_at || new Date())}.\`,
+      idempotency_key: `expense_recorded:finance_expenses:${row.id}`,
+      message: `Tidori finance: EXPENSE RECORDED. Category/service: ${clean(row.category,60)}. Details: ${clean(row.description,90)}. Amount: ${clean(row.currency || "UGX",3)} ${Number(row.amount || 0).toLocaleString()}. Method: ${clean(row.payment_method || "Not specified",50)}. Ref: ${clean(row.reference || "Not supplied",70)}. Date: ${clean(row.expense_date,30)}. Recorded: ${kampalaTimestamp(row.created_at || new Date())}.`,
       payload: { category: row.category, description: row.description, amount: row.amount, currency: row.currency || "UGX", payment_method: row.payment_method, reference: row.reference, status: "expense_recorded", recorded_by: access.user.id },
     });
     return json({ success: true, notification: result });
@@ -639,11 +639,11 @@ async function directorNotificationsApi(request, env) {
       const input = await request.json().catch(() => null);
       if (input?.action === "retry") {
         const id = clean(input.id, 50);
-        const rows = await supabaseRequest(env, \`notification_outbox?select=*&id=eq.\${encodeURIComponent(id)}&status=eq.failed&limit=1\`);
+        const rows = await supabaseRequest(env, `notification_outbox?select=*&id=eq.${encodeURIComponent(id)}&status=eq.failed&limit=1`);
         const row = rows?.[0];
         if (!row) return json({ error: "No failed notification was found." }, 404);
         const sent = await sendTransactionalSms(env, row.recipient_phone, row.message, "Tidori Director alert", row.idempotency_key);
-        await supabaseRequest(env, \`notification_outbox?id=eq.\${row.id}\`, {
+        await supabaseRequest(env, `notification_outbox?id=eq.${row.id}`, {
           method: "PATCH", headers: { prefer: "return=minimal" },
           body: JSON.stringify({ status: "sent", attempts: Number(row.attempts||0)+1, provider_message_id: sent.token, sent_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }),
         });
@@ -667,7 +667,7 @@ async function directorNotificationsApi(request, env) {
     if (request.method === "PATCH") {
       const input = await request.json().catch(() => null);
       const id = clean(input?.id, 50);
-      const rows = await supabaseRequest(env, \`notification_outbox?select=*&id=eq.\${encodeURIComponent(id)}&limit=1\`);
+      const rows = await supabaseRequest(env, `notification_outbox?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);
       if (!rows?.[0]) return json({ error: "Notification record not found." }, 404);
       return json({ notification: rows[0] });
     }
@@ -1355,12 +1355,12 @@ async function bursaryApplicantApi(request, env) {
   if (access.error) return access.error;
   const user = access.user;
   if (request.method === "GET") {
-    let rows = await supabaseRequest(env, \`bursary_applications?select=*&applicant_id=eq.\${encodeURIComponent(user.id)}&order=created_at.desc\`);
+    let rows = await supabaseRequest(env, `bursary_applications?select=*&applicant_id=eq.${encodeURIComponent(user.id)}&order=created_at.desc`);
     const hasOpenApplication = (rows || []).some((row) =>
       row.payment_status === "paid" || row.application_status === "draft" || row.application_status === "submitted"
     );
     if (!hasOpenApplication) {
-      const draftReference = \`TIDORI-BURSARY-DRAFT-\${crypto.randomUUID()}\`;
+      const draftReference = `TIDORI-BURSARY-DRAFT-${crypto.randomUUID()}`;
       const created = await supabaseRequest(env, "bursary_applications", {
         method: "POST", headers: { prefer: "return=representation" },
         body: JSON.stringify([{
@@ -1376,14 +1376,14 @@ async function bursaryApplicantApi(request, env) {
   const input = await request.json().catch(() => null);
   if (!input || typeof input !== "object") return json({ error: "Invalid application data." }, 400);
   const id = clean(input.application_id, 50);
-  const rows = await supabaseRequest(env, \`bursary_applications?select=id,payment_status,application_status&id=eq.\${encodeURIComponent(id)}&applicant_id=eq.\${encodeURIComponent(user.id)}&limit=1\`);
+  const rows = await supabaseRequest(env, `bursary_applications?select=id,payment_status,application_status&id=eq.${encodeURIComponent(id)}&applicant_id=eq.${encodeURIComponent(user.id)}&limit=1`);
   const application = rows?.[0];
   if (!application) return json({ error: "Application not found." }, 404);
   const temporaryDraftAccess = application.application_status === "draft";
   if (application.payment_status !== "paid" && !temporaryDraftAccess) return json({ error: "This application is not eligible for submission." }, 402);
 
   const required = ["applicant_name","class_applied_for","level_applied_for","region","district","county","subcounty","parish","village","former_school","stipulated_results","first_choice","option_one","option_two","national_id_number","national_id_document_path","passport_photo_path"];
-  for (const field of required) if (!clean(input[field], 500)) return json({ error: \`Please complete \${field.replaceAll("_", " ")}.\` }, 400);
+  for (const field of required) if (!clean(input[field], 500)) return json({ error: `Please complete ${field.replaceAll("_", " ")}.` }, 400);
   const contactType = clean(input.responsible_contact_type, 20);
   if (!["parents","guardian"].includes(contactType)) return json({ error: "Choose whether the responsible contact is a parent or guardian." }, 400);
   const applicantPhone = input.applicant_phone ? normaliseUgandanMobile(input.applicant_phone) : null;
@@ -1408,10 +1408,10 @@ async function bursaryApplicantApi(request, env) {
   }
   for (const contact of contacts) {
     const verified = await supabaseRequest(env,
-      \`verified_contacts?select=id&application_id=eq.\${encodeURIComponent(id)}&contact_role=eq.\${contact.role}&phone_e164=eq.\${encodeURIComponent(contact.phone)}&limit=1\`);
+      `verified_contacts?select=id&application_id=eq.${encodeURIComponent(id)}&contact_role=eq.${contact.role}&phone_e164=eq.${encodeURIComponent(contact.phone)}&limit=1`);
     if (!verified?.length) {
       const label = contact.role.replaceAll("_", " ");
-      return json({ error: \`Verify the \${label} phone number before submitting the application.\` }, 400);
+      return json({ error: `Verify the ${label} phone number before submitting the application.` }, 400);
     }
   }
   const nationalId = clean(input.national_id_number, 20).toUpperCase().replace(/\s/g, "");
@@ -1436,14 +1436,14 @@ async function bursaryApplicantApi(request, env) {
   patch.application_status = "submitted";
   patch.submitted_at = new Date().toISOString();
   const paymentFilter = temporaryDraftAccess ? "application_status=eq.draft" : "payment_status=eq.paid";
-  const updated = await supabaseRequest(env, \`bursary_applications?id=eq.\${encodeURIComponent(id)}&applicant_id=eq.\${encodeURIComponent(user.id)}&\${paymentFilter}\`, {
+  const updated = await supabaseRequest(env, `bursary_applications?id=eq.${encodeURIComponent(id)}&applicant_id=eq.${encodeURIComponent(user.id)}&${paymentFilter}`, {
     method: "PATCH", headers: { prefer: "return=representation" }, body: JSON.stringify(patch),
   });
   if (updated?.[0]) {
     await dispatchDirectorEvent(env, {
       event_type: "application_submitted", source_table: "bursary_applications", source_id: id,
-      idempotency_key: \`application_submitted:bursary_applications:\${id}\`,
-      message: \`Tidori: New bursary application received. Applicant: \${clean(patch.applicant_name,80)}. Ref: \${clean(updated[0].application_serial || updated[0].merchant_reference,50)}. Programme: \${clean(patch.class_applied_for,50)} / \${clean(patch.level_applied_for,50)}. \${kampalaTimestamp(patch.submitted_at)}. Please review the admin dashboard.\`,
+      idempotency_key: `application_submitted:bursary_applications:${id}`,
+      message: `Tidori: New bursary application received. Applicant: ${clean(patch.applicant_name,80)}. Ref: ${clean(updated[0].application_serial || updated[0].merchant_reference,50)}. Programme: ${clean(patch.class_applied_for,50)} / ${clean(patch.level_applied_for,50)}. ${kampalaTimestamp(patch.submitted_at)}. Please review the admin dashboard.`,
       payload: { applicant_name: patch.applicant_name, application_id: id, application_reference: updated[0].application_serial || updated[0].merchant_reference },
     });
   }

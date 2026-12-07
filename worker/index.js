@@ -118,8 +118,9 @@ async function requireSuperAdmin(request, env) {
   });
   if (!factorResponse.ok) return { error: json({ error: "Could not verify your SMS security factor. Sign in again.", code: "PHONE_MFA_REQUIRED" }, 403) };
   const factors = await factorResponse.json().catch(() => ({}));
-  const phoneVerified = (factors?.phone || []).some(item => item.status === "verified");
-  const totpVerified = (factors?.totp || []).some(item => item.status === "verified");
+  const factorRows = Array.isArray(factors) ? factors : [];
+  const phoneVerified = factorRows.some(item => item.factor_type === "phone" && item.status === "verified");
+  const totpVerified = factorRows.some(item => item.factor_type === "totp" && item.status === "verified");
   if (!phoneVerified || totpVerified) return { error: json({ error: "A verified SMS phone factor is required. Authenticator-app factors are not accepted.", code: "PHONE_MFA_REQUIRED" }, 403) };
   return { user: authUser };
 }
@@ -209,8 +210,9 @@ async function requireSmsAdmin(request, env) {
     });
     if (!factorResponse.ok) return { error: json({ error: "Could not verify your SMS security factor.", code: "PHONE_MFA_REQUIRED" }, 403) };
     const factors = await factorResponse.json().catch(() => ({}));
-    const phoneVerified = (factors?.phone || []).some(item => item.status === "verified");
-    const totpVerified = (factors?.totp || []).some(item => item.status === "verified");
+    const factorRows = Array.isArray(factors) ? factors : [];
+    const phoneVerified = factorRows.some(item => item.factor_type === "phone" && item.status === "verified");
+    const totpVerified = factorRows.some(item => item.factor_type === "totp" && item.status === "verified");
     if (!phoneVerified || totpVerified) return { error: json({ error: "A verified SMS phone factor is required. Authenticator-app factors are not accepted.", code: "PHONE_MFA_REQUIRED" }, 403) };
   }
   return { user: authUser };

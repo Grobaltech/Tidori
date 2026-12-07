@@ -210,6 +210,99 @@ function smsugDbStatus(status) {
   return "queued";
 }
 
+function hexToBytes(hex) {
+  if (!/^[0-9a-f]{64}$/i.test(hex)) return null;
+  return Uint8Array.from(hex.match(/.{2}/g), byte => parseInt(byte, 16));
+}
+
+async function verifySmsugWebhookSignature(rawBody, header, secret) {
+  const match = String(header || "").match(/^t=(\d+),v1=([0-9a-f]{64})$/i);
+  if (!match || !secret) return false;
+  const timestamp = Number(match[1]);
+  if (!Number.isSafeInteger(timestamp) || Math.abs(Math.floor(Date.now() / 1000) - timestamp) > 300) return false;
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign(
+    "HMAC", key, new TextEncoder().encode(`${match[1]}.${rawBody}`)
+  ));
+  const supplied = hexToBytes(match[2]);
+  if (!supplied || supplied.length !== digest.length) return false;
+  let difference = 0;
+  for (let i = 0; i < digest.length; i += 1) difference |= digest[i] ^ supplied[i];
+  return difference === 0;
+}
+
+async function smsugDeliveryWebhook(request, env) {
+  if (request.method === "GET") {
+    return json({
+      service: "smsug-delivery-webhook",
+      configured: Boolean(env.SMSUG_WEBHOOK_SECRET && env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY),
+      method: "POST",
+    }, env.SMSUG_WEBHOOK_SECRET ? 200 : 503);
+  }
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  if (!env.SMSUG_WEBHOOK_SECRET || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+    return json({ error: "SMSUG webhook is not configured." }, 503);
+  }
+
+  const rawBody = await request.text();
+  if (rawBody.length > 16384) return json({ error: "Payload too large." }, 413);
+  const valid = await verifySmsugWebhookSignature(
+    rawBody, request.headers.get("X-SMSUG-Signature"), env.SMSUG_WEBHOOK_SECRET
+  );
+  if (!valid) return json({ error: "Invalid webhook signature." }, 401);
+
+  let event;
+  try { event = JSON.parse(rawBody); } catch { return json({ error: "Invalid JSON." }, 400); }
+  if (event?.event !== "delivery.updated") return json({ error: "Unsupported event." }, 400);
+  const token = clean(event.message_token, 120);
+  const phone = normaliseUgandanMobile(event.phone);
+  const providerStatus = clean(event.status, 40).toLowerCase();
+  if (!token || !phone || !providerStatus) return json({ error: "Required delivery fields are missing." }, 400);
+
+  try {
+    const rows = await supabaseRequest(env,
+      `sms_message_logs?select=id,status,provider_status,provider_response&provider=eq.smsug&provider_message_id=eq.${encodeURIComponent(token)}&recipient_phone=eq.${encodeURIComponent(phone)}&limit=10`
+    );
+    if (!rows?.length) {
+      // A callback can arrive before the send request has finished recording its token.
+      // Ask SMSUG to retry rather than acknowledge and lose that report.
+      return json({ error: "Matching SMS record not found yet." }, 503);
+    }
+
+    const nextStatus = smsugDbStatus(providerStatus);
+    for (const row of rows) {
+      const current = String(row.provider_status || "").toLowerCase();
+      const currentIsFinal = ["delivered", "failed", "cancelled", "rejected", "blocked"].includes(current);
+      if (currentIsFinal && current !== providerStatus) continue;
+      const update = {
+        status: nextStatus,
+        provider_status: providerStatus,
+        provider_response: {
+          ...(row.provider_response && typeof row.provider_response === "object" ? row.provider_response : {}),
+          latest_delivery_report: {
+            event: event.event,
+            created: event.created ?? null,
+            phone,
+            status: providerStatus,
+          },
+        },
+        error_message: ["failed", "cancelled", "rejected", "blocked"].includes(providerStatus) ? providerStatus : null,
+      };
+      await supabaseRequest(env, `sms_message_logs?id=eq.${encodeURIComponent(row.id)}`, {
+        method: "PATCH",
+        headers: { prefer: "return=minimal" },
+        body: JSON.stringify(update),
+      });
+    }
+    return new Response(null, { status: 204 });
+  } catch (error) {
+    console.error("SMSUG webhook processing failed:", error.message);
+    return json({ error: "Could not save delivery report." }, 500);
+  }
+}
+
 async function refreshSmsugHistory(env, history) {
   const tokens = [...new Set((history || [])
     .filter(row => row.provider === "smsug" && row.provider_message_id)
@@ -1733,6 +1826,9 @@ export default {
       }
       if (url.pathname === "/api/notifications/database-event" && request.method === "POST") {
         return await databasePushEvent(request, env);
+      }
+      if (url.pathname === "/api/webhooks/smsug" && ["GET", "POST"].includes(request.method)) {
+        return await smsugDeliveryWebhook(request, env);
       }
       if (url.pathname === "/api/admin/sms" && ["GET", "POST"].includes(request.method)) {
         return await adminSmsApi(request, env);

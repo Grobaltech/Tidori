@@ -385,6 +385,22 @@ async function sendTransactionalSms(env, phone, message, title = "Tidori Ministr
   return response;
 }
 
+async function recordSecurityAudit(env, event) {
+  try {
+    await supabaseRequest(env, "security_audit_logs", {
+      method: "POST", headers: { prefer: "return=minimal" },
+      body: JSON.stringify([{
+        actor_user_id: event.actor_user_id || null,
+        subject_user_id: event.subject_user_id || null,
+        application_id: event.application_id || null,
+        event_type: clean(event.event_type, 80),
+        outcome: event.outcome || "success",
+        details: event.details || {},
+      }]),
+    });
+  } catch (error) { console.error("Tidori security audit write failed:", error.message); }
+}
+
 async function verificationApi(request, env, action) {
   const access = await requireApplicant(request, env);
   if (access.error) return access.error;
@@ -884,6 +900,15 @@ async function adminUsers(request, env) {
               member_status: "visitor",
             }]),
           });
+          await supabaseRequest(env, "account_invitations", {
+            method: "POST", headers: { prefer: "return=minimal" },
+            body: JSON.stringify([{
+              email, role: "member", invited_by: actorId, invited_user_id: invitedUser.id,
+              expires_at: new Date(Date.now()+7*24*60*60*1000).toISOString(),
+              status: "sent", metadata: { provider: "supabase_auth" },
+            }]),
+          });
+          await recordSecurityAudit(env, { actor_user_id: actorId, subject_user_id: invitedUser.id, event_type: "user_invited", details: { email, assigned_role: "member" } });
         }
         return json({ success: true, message: "Invitation email sent.", user_id: invitedUser.id || null });
       }
@@ -899,6 +924,7 @@ async function adminUsers(request, env) {
         if (!target.email) return json({ error: "This account has no email address for password recovery." }, 400);
         const origin = new URL(request.url).origin;
         await authAdminRequest(env, `/recover?redirect_to=${encodeURIComponent(`${origin}/profile`)}`, "POST", { email: target.email });
+        await recordSecurityAudit(env, { actor_user_id: actorId, subject_user_id: id, event_type: "password_recovery_requested", details: { channel: "supabase_auth_email" } });
         return json({ success: true, message: `Password reset email sent to ${target.email}.` });
       }
       if (action === "delete") {

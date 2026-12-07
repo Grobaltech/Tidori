@@ -22,7 +22,8 @@ export default function Login() {
 
   const chooseProfile = (profile) => {
     const requestedNext = params.get('next');
-    if (profile === 'super_admin' || profile === 'admin' || profile === 'church_admin') { navigate('/admin', { replace: true }); return; }
+    if (profile === 'super_admin') { navigate('/security/mfa', { replace: true }); return; }
+    if (profile === 'admin' || profile === 'church_admin') { navigate('/admin', { replace: true }); return; }
     if (requestedNext && requestedNext.startsWith('/') && !requestedNext.startsWith('//')) { navigate(requestedNext, { replace: true }); return; }
     navigate('/members', { replace: true });
   };

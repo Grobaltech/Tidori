@@ -61,10 +61,26 @@ export default function AppointmentsManager({ canManage = false }) {
       admin_notes: editing.admin_notes || null,
       confirmed_at: editing.status === 'confirmed' ? (editing.confirmed_at || new Date().toISOString()) : editing.confirmed_at || null,
     };
+    const previousPaymentStatus = rows.find(row => row.id === editing.id)?.payment_status || 'unpaid';
     const { error: updateError } = await supabase.from('appointments').update(payload).eq('id', editing.id);
     if (updateError) setError(updateError.message);
     else {
-      setNotice('Appointment details updated.');
+      let alertNote = '';
+      if (previousPaymentStatus !== 'paid' && payload.payment_status === 'paid') {
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const token = sessionData?.session?.access_token;
+          if (!token) throw new Error('Administrator session unavailable.');
+          const response = await fetch('/api/admin/financial-event', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+            body: JSON.stringify({ source_table: 'appointments', source_id: editing.id }),
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) alertNote = ' Director alert could not be queued: ' + (result.error || 'please check Director Notifications.');
+        } catch (err) { alertNote = ' Director alert could not be queued: ' + err.message; }
+      }
+      setNotice('Appointment details updated.' + alertNote);
       setEditing(null);
       await load();
     }

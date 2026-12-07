@@ -18,6 +18,10 @@ export default function MfaSecurityPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [factorId, setFactorId] = useState('');
+  const [phoneInput, setPhoneInput] = useState('');
+  const [enrolledPhone, setEnrolledPhone] = useState('');
+  const [needsPhone, setNeedsPhone] = useState(false);
+  const [userId, setUserId] = useState('');
   const [phoneLabel, setPhoneLabel] = useState('');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
@@ -51,6 +55,7 @@ export default function MfaSecurityPage() {
         if (!supabaseReady || !supabase) throw new Error('Account security is not configured.');
         const { data: auth, error: authError } = await supabase.auth.getUser();
         if (authError || !auth.user) { navigate('/login', { replace: true }); return; }
+        setUserId(auth.user.id);
         const { data: profile, error: profileError } = await supabase.from('profiles').select('role,phone').eq('id', auth.user.id).maybeSingle();
         if (profileError) throw profileError;
         if (profile?.role !== 'super_admin') { navigate('/admin', { replace: true }); return; }
@@ -62,17 +67,21 @@ export default function MfaSecurityPage() {
         let activePhoneFactor = phoneFactor;
         if (!activePhoneFactor) {
           const phone = normalizeUgandanPhone(profile.phone);
-          if (!phone) throw new Error('Your Super Admin account does not have a valid Ugandan mobile number. Update the phone number on your Tidori profile before enabling SMS two-factor authentication.');
+          if (!phone) {
+            if (!active) return;
+            setPhoneInput(profile.phone || '');
+            setNeedsPhone(true);
+            return;
+          }
           const { data: enrolled, error: enrollError } = await supabase.auth.mfa.enroll({
-            factorType: 'phone',
-            phone,
-            friendlyName: 'Tidori Super Admin SMS',
+            factorType: 'phone', phone, friendlyName: 'Tidori Super Admin SMS',
           });
           if (enrollError) throw enrollError;
           activePhoneFactor = enrolled;
         }
         if (!active) return;
         setFactorId(activePhoneFactor.id);
+        setEnrolledPhone(activePhoneFactor.phone || profile.phone || '');
         setPhoneLabel(maskPhone(activePhoneFactor.phone || profile.phone));
         const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
         if (assuranceError) throw assuranceError;
@@ -89,6 +98,23 @@ export default function MfaSecurityPage() {
     return () => { active = false; };
   }, [navigate]);
 
+  const enrollPhone = async (event) => {
+    event.preventDefault();
+    const phone = normalizeUgandanPhone(phoneInput);
+    if (!phone) { setError('Enter a valid Ugandan mobile number, for example 0700000000 or +256700000000.'); return; }
+    setSending(true); setError('');
+    try {
+      const { data: enrolled, error: enrollError } = await supabase.auth.mfa.enroll({ factorType: 'phone', phone, friendlyName: 'Tidori Super Admin SMS' });
+      if (enrollError) throw enrollError;
+      setFactorId(enrolled.id);
+      setEnrolledPhone(phone);
+      setPhoneLabel(maskPhone(phone));
+      setNeedsPhone(false);
+      await startChallenge(enrolled.id);
+    } catch (e) { setError(e.message || 'Could not register your phone for SMS verification.'); }
+    finally { setSending(false); }
+  };
+
   const verify = async (event) => {
     event.preventDefault();
     if (!factorId || !challengeId || !/^[0-9]{6,8}$/.test(code.trim())) {
@@ -101,6 +127,10 @@ export default function MfaSecurityPage() {
         factorId, challengeId, code: code.trim(),
       });
       if (verifyError) throw verifyError;
+      if (enrolledPhone && userId) {
+        const { error: profileUpdateError } = await supabase.from('profiles').update({ phone: enrolledPhone }).eq('id', userId);
+        if (profileUpdateError) throw new Error(`SMS was verified, but the profile phone number could not be saved: ${profileUpdateError.message}`);
+      }
       const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
       if (listError) throw listError;
       for (const factor of (factors?.totp || [])) {
@@ -123,13 +153,18 @@ export default function MfaSecurityPage() {
       <h1 className="mt-2 text-2xl font-bold text-[#191c24]">Verify your identity by SMS</h1>
       <p className="mt-2 text-sm leading-6 text-gray-600">A one-time security code will be sent to {phoneLabel || 'your registered phone number'}. Enter it below to access the Super Admin dashboard.</p>
       {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      <form onSubmit={verify} className="mt-5 space-y-3">
+      {needsPhone ? <form onSubmit={enrollPhone} className="mt-5 space-y-3">
+        <label className="block text-sm font-semibold text-[#191c24]">Super Admin mobile number
+          <input className="mt-2 w-full rounded-lg border border-gray-200 px-4 py-3" type="tel" inputMode="tel" autoComplete="tel" value={phoneInput} onChange={e=>setPhoneInput(e.target.value)} placeholder="07XXXXXXXX or +2567XXXXXXXX" required />
+        </label>
+        <button disabled={sending} className="w-full rounded-lg bg-[#009cff] px-5 py-3 font-semibold text-white disabled:opacity-50">{sending ? 'Registering phone…' : 'Register phone and send code'}</button>
+      </form> : <form onSubmit={verify} className="mt-5 space-y-3">
         <label className="block text-sm font-semibold text-[#191c24]">SMS verification code
           <input className="mt-2 w-full rounded-lg border border-gray-200 px-4 py-3 text-center text-xl tracking-[0.35em]" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,'').slice(0,8))} placeholder="000000" required />
         </label>
         <button disabled={busy || sending || !challengeId || code.length < 6} className="w-full rounded-lg bg-[#009cff] px-5 py-3 font-semibold text-white disabled:opacity-50">{busy ? 'Verifying…' : 'Verify and continue'}</button>
-      </form>
-      <button type="button" onClick={() => startChallenge(factorId)} disabled={sending || resendIn > 0 || !factorId} className="mt-4 text-sm font-semibold text-[#009cff] disabled:text-gray-400">{sending ? 'Sending code…' : resendIn > 0 ? `Resend code in ${resendIn}s` : 'Send a new code'}</button>
+      </form>}
+      {!needsPhone && <button type="button" onClick={() => startChallenge(factorId)} disabled={sending || resendIn > 0 || !factorId} className="mt-4 text-sm font-semibold text-[#009cff] disabled:text-gray-400">{sending ? 'Sending code…' : resendIn > 0 ? `Resend code in ${resendIn}s` : 'Send a new code'}</button>}
       <p className="mt-4 text-xs leading-5 text-gray-500">SMS is the only accepted second factor for Super Administrators. Authenticator-app factors are removed after successful SMS verification. Codes are issued and verified by Supabase Auth and delivered through Tidori’s SMSUG integration.</p>
       <button type="button" onClick={async()=>{await supabase.auth.signOut();navigate('/login',{replace:true});}} className="mt-4 text-sm text-gray-500 underline">Sign out</button>
     </section>

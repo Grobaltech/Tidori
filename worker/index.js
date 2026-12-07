@@ -99,9 +99,22 @@ function readJwtClaims(token) {
   } catch { return {}; }
 }
 
+async function isTidoriSuperAdminSessionVerified(env, userId, sessionId) {
+  if (!userId || !sessionId) return false;
+  try {
+    return await supabaseRequest(env, "rpc/tidori_is_admin_session_verified", {
+      method: "POST",
+      body: JSON.stringify({ p_user_id: userId, p_session_id: sessionId }),
+    }) === true;
+  } catch (error) {
+    console.error("Tidori SMS session check failed:", error.message);
+    return false;
+  }
+}
+
 async function requireSuperAdmin(request, env) {
   const authorization = request.headers.get("authorization") || "";
-  const accessToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
+  const accessToken = authorization.match(/^Bearer\\s+(.+)$/i)?.[1];
   if (!accessToken) return { error: json({ error: "Sign in as the Tidori super administrator." }, 401) };
 
   const authResponse = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
@@ -111,18 +124,11 @@ async function requireSuperAdmin(request, env) {
   const authUser = await authResponse.json();
   const profiles = await supabaseRequest(env, `profiles?select=role&id=eq.${encodeURIComponent(authUser.id)}&limit=1`);
   if (profiles?.[0]?.role !== "super_admin") return { error: json({ error: "Only the Tidori super administrator can manage this setting." }, 403) };
-  const claims = readJwtClaims(accessToken);
-  if (claims.aal !== "aal2") return { error: json({ error: "Complete SMS two-factor authentication before using Super Admin controls.", code: "PHONE_MFA_REQUIRED" }, 403) };
-  const factorResponse = await fetch(`${env.SUPABASE_URL}/rest/v1/auth/factors`, {
-    headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
-  });
-  if (!factorResponse.ok) return { error: json({ error: "Could not verify your SMS security factor. Sign in again.", code: "PHONE_MFA_REQUIRED" }, 403) };
-  const factors = await factorResponse.json().catch(() => ({}));
-  const factorRows = Array.isArray(factors) ? factors : [];
-  const phoneVerified = factorRows.some(item => item.factor_type === "phone" && item.status === "verified");
-  const totpVerified = factorRows.some(item => item.factor_type === "totp" && item.status === "verified");
-  if (!phoneVerified || totpVerified) return { error: json({ error: "A verified SMS phone factor is required. Authenticator-app factors are not accepted.", code: "PHONE_MFA_REQUIRED" }, 403) };
-  return { user: authUser };
+  const sessionId = readJwtClaims(accessToken).session_id;
+  if (!await isTidoriSuperAdminSessionVerified(env, authUser.id, sessionId)) {
+    return { error: json({ error: "Complete SMS two-factor authentication before using Super Admin controls.", code: "PHONE_MFA_REQUIRED" }, 403) };
+  }
+  return { user: authUser, sessionId };
 }
 
 async function adminPesapalIpn(request, env) {
@@ -191,7 +197,7 @@ function normaliseUgandanMobile(value) {
 
 async function requireSmsAdmin(request, env) {
   const authorization = request.headers.get("authorization") || "";
-  const accessToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
+  const accessToken = authorization.match(/^Bearer\\s+(.+)$/i)?.[1];
   if (!accessToken) return { error: json({ error: "Sign in as a Tidori administrator." }, 401) };
   const authResponse = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
     headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
@@ -199,21 +205,15 @@ async function requireSmsAdmin(request, env) {
   if (!authResponse.ok) return { error: json({ error: "Your session is invalid or has expired." }, 401) };
   const authUser = await authResponse.json();
   const profiles = await supabaseRequest(env, `profiles?select=role&id=eq.${encodeURIComponent(authUser.id)}&limit=1`);
-  if (!["admin", "super_admin"].includes(profiles?.[0]?.role)) {
+  const role = profiles?.[0]?.role;
+  if (!["admin", "super_admin"].includes(role)) {
     return { error: json({ error: "Only Tidori administrators can access the SMS Centre." }, 403) };
   }
-  if (profiles?.[0]?.role === "super_admin") {
-    const claims = readJwtClaims(accessToken);
-    if (claims.aal !== "aal2") return { error: json({ error: "Complete SMS two-factor authentication before using Super Admin SMS controls.", code: "PHONE_MFA_REQUIRED" }, 403) };
-    const factorResponse = await fetch(`${env.SUPABASE_URL}/rest/v1/auth/factors`, {
-      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
-    });
-    if (!factorResponse.ok) return { error: json({ error: "Could not verify your SMS security factor.", code: "PHONE_MFA_REQUIRED" }, 403) };
-    const factors = await factorResponse.json().catch(() => ({}));
-    const factorRows = Array.isArray(factors) ? factors : [];
-    const phoneVerified = factorRows.some(item => item.factor_type === "phone" && item.status === "verified");
-    const totpVerified = factorRows.some(item => item.factor_type === "totp" && item.status === "verified");
-    if (!phoneVerified || totpVerified) return { error: json({ error: "A verified SMS phone factor is required. Authenticator-app factors are not accepted.", code: "PHONE_MFA_REQUIRED" }, 403) };
+  if (role === "super_admin") {
+    const sessionId = readJwtClaims(accessToken).session_id;
+    if (!await isTidoriSuperAdminSessionVerified(env, authUser.id, sessionId)) {
+      return { error: json({ error: "Complete SMS two-factor authentication before using Super Admin SMS controls.", code: "PHONE_MFA_REQUIRED" }, 403) };
+    }
   }
   return { user: authUser };
 }
@@ -243,45 +243,160 @@ async function verifySupabaseSendSmsHook(rawBody, request, secret) {
   });
 }
 
-async function attachVerifiedSuperAdminPhone(request, env) {
-  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
-  const accessToken = (request.headers.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1];
-  if (!accessToken) return json({ error: "Sign in again before saving your verified phone number." }, 401);
+async function getTidoriSuperAdminSmsContext(request, env) {
+  const accessToken = (request.headers.get("authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  if (!accessToken) return { error: json({ error: "Sign in again to continue." }, 401) };
   const authResponse = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
     headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
   });
-  if (!authResponse.ok) return json({ error: "Your session has expired. Sign in again." }, 401);
-  const authUser = await authResponse.json();
-  const profiles = await supabaseRequest(env, `profiles?select=role&id=eq.${encodeURIComponent(authUser.id)}&limit=1`);
-  if (profiles?.[0]?.role !== "super_admin") return json({ error: "Only the Tidori Super Admin can attach this number." }, 403);
-  if (readJwtClaims(accessToken).aal !== "aal2") return json({ error: "Verify the SMS code before attaching this number.", code: "PHONE_MFA_REQUIRED" }, 403);
-
-  // The user-scoped Auth factors view proves that this session verified a phone factor.
-  const factorResponse = await fetch(`${env.SUPABASE_URL}/rest/v1/auth/factors?select=factor_type,status,phone`, {
-    headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
-  });
-  if (!factorResponse.ok) return json({ error: "Could not confirm the verified SMS factor. Please sign in again." }, 403);
-  const factors = await factorResponse.json().catch(() => []);
-  const phoneFactors = (Array.isArray(factors) ? factors : []).filter(item => item.factor_type === "phone" && item.status === "verified");
-  const hasVerifiedTotp = (Array.isArray(factors) ? factors : []).some(item => item.factor_type === "totp" && item.status === "verified");
-  if (!phoneFactors.length || hasVerifiedTotp) return json({ error: "A verified SMS phone factor is required; authenticator-app factors are not accepted." }, 403);
-  const phone = normaliseUgandanMobile(phoneFactors[0].phone);
-  if (!phone) return json({ error: "The verified phone number is not a valid Ugandan mobile number." }, 400);
-
-  const updateAuth = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(authUser.id)}`, {
-    method: "PUT",
-    headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, "content-type": "application/json" },
-    body: JSON.stringify({ phone, phone_confirm: true }),
-  });
-  const authBody = await updateAuth.json().catch(() => ({}));
-  if (!updateAuth.ok) {
-    const message = authBody.msg || authBody.message || authBody.error_description || authBody.error || "Could not attach the verified number to your login account.";
-    return json({ error: String(message).includes("already") ? "This phone number is already attached to another account. Use a different number." : message }, updateAuth.status === 422 ? 409 : 502);
+  if (!authResponse.ok) return { error: json({ error: "Your session has expired. Sign in again." }, 401) };
+  const user = await authResponse.json();
+  const claims = readJwtClaims(accessToken);
+  const sessionId = claims.session_id;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(sessionId || ""))) {
+    return { error: json({ error: "Your login session could not be verified. Sign in again." }, 401) };
   }
-  await supabaseRequest(env, `profiles?id=eq.${encodeURIComponent(authUser.id)}`, {
-    method: "PATCH", headers: { prefer: "return=minimal" }, body: JSON.stringify({ phone }),
-  });
-  return json({ success: true, phone: `•••• ${phone.slice(-4)}`, message: "Your verified mobile number has been attached to your Tidori account." });
+  const profiles = await supabaseRequest(env, `profiles?select=role,phone&id=eq.${encodeURIComponent(user.id)}&limit=1`);
+  if (profiles?.[0]?.role !== "super_admin") return { error: json({ error: "Only the Tidori Super Admin can use this security check." }, 403) };
+  return { user, sessionId, profile: profiles[0], accessToken };
+}
+
+function maskTidoriPhone(phone) {
+  const digits = String(phone || "").replace(/\\D/g, "");
+  return digits.length >= 4 ? `•••• ${digits.slice(-4)}` : "";
+}
+
+async function sha256Hex(value) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function randomHex(length = 16) {
+  const bytes = crypto.getRandomValues(new Uint8Array(length));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function tidoriSmsMfaStatus(request, env) {
+  if (request.method !== "GET") return json({ error: "Method not allowed." }, 405);
+  try {
+    const context = await getTidoriSuperAdminSmsContext(request, env);
+    if (context.error) return context.error;
+    const savedPhone = normaliseUgandanMobile(context.profile.phone || context.user.phone);
+    const verified = await isTidoriSuperAdminSessionVerified(env, context.user.id, context.sessionId);
+    return json({ success: true, verified, hasPhone: Boolean(savedPhone), phone: maskTidoriPhone(savedPhone) });
+  } catch (error) {
+    console.error("Tidori SMS security status failed:", error.message);
+    return json({ error: "Could not check your SMS security status. Please try again." }, 503);
+  }
+}
+
+async function tidoriSmsMfaChallenge(request, env) {
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  if (!env.SMSUG_API_KEY) return json({ error: "The production SMS provider is not configured on the Tidori Worker." }, 503);
+  let body = {};
+  try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
+  try {
+    const context = await getTidoriSuperAdminSmsContext(request, env);
+    if (context.error) return context.error;
+    const savedPhone = normaliseUgandanMobile(context.profile.phone || context.user.phone);
+    const requestedPhone = normaliseUgandanMobile(body.phone);
+    if (savedPhone && requestedPhone && savedPhone !== requestedPhone) {
+      return json({ error: "A phone number is already registered. Contact the Tidori administrator to change it securely." }, 409);
+    }
+    const phone = savedPhone || requestedPhone;
+    if (!phone) return json({ error: "Enter a valid Ugandan mobile number, such as 07XXXXXXXX or +2567XXXXXXXX." }, 400);
+
+    const challengeId = crypto.randomUUID();
+    const otp = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+    const salt = randomHex(16);
+    const otpHash = await sha256Hex(`${salt}:${challengeId}:${otp}`);
+    await supabaseRequest(env, "rpc/tidori_create_admin_mfa_challenge", {
+      method: "POST",
+      body: JSON.stringify({
+        p_challenge_id: challengeId, p_user_id: context.user.id,
+        p_session_id: context.sessionId, p_phone: phone,
+        p_otp_hash: otpHash, p_otp_salt: salt,
+      }),
+    });
+
+    try {
+      await sendTransactionalSms(
+        env, phone,
+        `Tidori login code: ${otp}. Expires in 5 minutes. Do not share this code.`,
+        "Tidori verification", crypto.randomUUID()
+      );
+    } catch (error) {
+      await supabaseRequest(env, "rpc/tidori_invalidate_admin_mfa_challenge", {
+        method: "POST", body: JSON.stringify({ p_challenge_id: challengeId, p_user_id: context.user.id, p_session_id: context.sessionId }),
+      }).catch(() => null);
+      console.error("Tidori Super Admin OTP delivery failed:", error.message);
+      return json({ error: "The SMS could not be delivered. Please try again shortly." }, 502);
+    }
+    return json({ success: true, challengeId, phone: maskTidoriPhone(phone), expiresIn: 300, resendIn: 60 });
+  } catch (error) {
+    const message = String(error.message || "");
+    if (message.includes("RESEND_WAIT")) return json({ error: "Please wait 60 seconds before requesting another code." }, 429);
+    if (message.includes("HOURLY_LIMIT")) return json({ error: "Too many verification codes have been requested. Try again later." }, 429);
+    console.error("Tidori Super Admin OTP challenge failed:", message);
+    return json({ error: "Could not create a security code. Please try again." }, 503);
+  }
+}
+
+async function tidoriSmsMfaVerify(request, env) {
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  let body = {};
+  try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
+  const challengeId = String(body.challengeId || "");
+  const code = String(body.code || "").trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(challengeId) || !/^[0-9]{6}$/.test(code)) {
+    return json({ error: "Enter the six-digit SMS verification code." }, 400);
+  }
+  try {
+    const context = await getTidoriSuperAdminSmsContext(request, env);
+    if (context.error) return context.error;
+    const salt = await supabaseRequest(env, "rpc/tidori_get_admin_mfa_challenge_salt", {
+      method: "POST",
+      body: JSON.stringify({ p_challenge_id: challengeId, p_user_id: context.user.id, p_session_id: context.sessionId }),
+    });
+    if (typeof salt !== "string" || !salt) return json({ error: "This code has expired or is no longer valid. Request a new one." }, 400);
+    const suppliedHash = await sha256Hex(`${salt}:${challengeId}:${code}`);
+    const phone = await supabaseRequest(env, "rpc/tidori_verify_admin_mfa_challenge", {
+      method: "POST",
+      body: JSON.stringify({
+        p_challenge_id: challengeId, p_user_id: context.user.id,
+        p_session_id: context.sessionId, p_otp_hash: suppliedHash,
+      }),
+    });
+    if (typeof phone !== "string" || !normaliseUgandanMobile(phone)) {
+      return json({ error: "The code is incorrect, expired, or has already been used. Check it and try again." }, 400);
+    }
+
+    // Persist the verified phone in both Supabase Auth and the Tidori profile.
+    const currentAuthPhone = normaliseUgandanMobile(context.user.phone);
+    if (currentAuthPhone !== phone) {
+      const updateAuth = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(context.user.id)}`, {
+        method: "PUT",
+        headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, "content-type": "application/json" },
+        body: JSON.stringify({ phone, phone_confirm: true }),
+      });
+      const authBody = await updateAuth.json().catch(() => ({}));
+      if (!updateAuth.ok) {
+        const detail = String(authBody.msg || authBody.message || authBody.error_description || authBody.error || "");
+        return json({ error: detail.toLowerCase().includes("already") ? "This phone number is already attached to another account. Use a different number." : "Supabase could not save this verified phone number. Please contact support." }, updateAuth.status === 422 ? 409 : 502);
+      }
+    }
+    await supabaseRequest(env, `profiles?id=eq.${encodeURIComponent(context.user.id)}`, {
+      method: "PATCH", headers: { prefer: "return=minimal" }, body: JSON.stringify({ phone }),
+    });
+    await supabaseRequest(env, "rpc/tidori_create_admin_mfa_session", {
+      method: "POST",
+      body: JSON.stringify({ p_user_id: context.user.id, p_session_id: context.sessionId, p_phone: phone }),
+    });
+    return json({ success: true, phone: maskTidoriPhone(phone), message: "Your phone number is verified and saved to your Tidori account." });
+  } catch (error) {
+    console.error("Tidori Super Admin OTP verification failed:", error.message);
+    return json({ error: "Could not complete SMS verification. Request a new code and try again." }, 503);
+  }
 }
 
 async function supabaseSendSmsHook(request, env) {
@@ -2388,9 +2503,9 @@ export default {
       if (url.pathname === "/api/webhooks/smsug" && ["GET", "POST"].includes(request.method)) {
         return await smsugDeliveryWebhook(request, env);
       }
-      if (url.pathname === "/api/auth/attach-verified-phone" && request.method === "POST") {
-        return await attachVerifiedSuperAdminPhone(request, env);
-      }
+      if (url.pathname === "/api/auth/sms-mfa/status" && request.method === "GET") return await tidoriSmsMfaStatus(request, env);
+      if (url.pathname === "/api/auth/sms-mfa/challenge" && request.method === "POST") return await tidoriSmsMfaChallenge(request, env);
+      if (url.pathname === "/api/auth/sms-mfa/verify" && request.method === "POST") return await tidoriSmsMfaVerify(request, env);
       if (url.pathname === "/api/auth/hooks/send-sms" && request.method === "POST") {
         return await supabaseSendSmsHook(request, env);
       }

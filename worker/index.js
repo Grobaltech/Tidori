@@ -629,11 +629,12 @@ async function directorNotificationsApi(request, env) {
   if (access.error) return access.error;
   try {
     if (request.method === "GET") {
-      const [settings, history] = await Promise.all([
+      const [settings, history, securityAudit] = await Promise.all([
         supabaseRequest(env, "director_notification_settings?select=*&id=eq.1&limit=1"),
         supabaseRequest(env, "notification_outbox?select=id,event_type,source_table,source_id,recipient_phone,message,status,attempts,last_error,created_at,sent_at&order=created_at.desc&limit=50"),
+        supabaseRequest(env, "security_audit_logs?select=id,event_type,outcome,actor_user_id,subject_user_id,application_id,details,created_at&order=created_at.desc&limit=50"),
       ]);
-      return json({ settings: settings?.[0] || null, history: history || [], smsConfigured: Boolean(env.SMSUG_API_KEY) });
+      return json({ settings: settings?.[0] || null, history: history || [], securityAudit: securityAudit || [], smsConfigured: Boolean(env.SMSUG_API_KEY) });
     }
     if (request.method === "POST") {
       const input = await request.json().catch(() => null);

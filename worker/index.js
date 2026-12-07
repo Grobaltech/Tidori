@@ -565,6 +565,48 @@ async function dispatchDirectorEvent(env, event) {
   }
 }
 
+
+async function manualFinancialEventApi(request, env) {
+  const access = await requireSmsAdmin(request, env);
+  if (access.error) return access.error;
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  const input = await request.json().catch(() => null);
+  const table = clean(input?.source_table, 50);
+  const id = clean(input?.source_id, 50);
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !["appointments","finance_expenses"].includes(table)) {
+    return json({ error: "Unsupported financial transaction." }, 400);
+  }
+  try {
+    if (table === "appointments") {
+      const rows = await supabaseRequest(env,
+        \`appointments?select=id,full_name,appointment_type,fee_amount,currency,payment_status,payment_method,payment_reference,paid_at,updated_at& id=eq.\${encodeURIComponent(id)}&limit=1\`.replace("& id=", "&id="));
+      const row = rows?.[0];
+      if (!row || row.payment_status !== "paid") return json({ error: "The appointment payment is not recorded as paid." }, 409);
+      const eventKey = \`manual_payment_recorded:appointments:\${row.id}:\${clean(row.payment_reference || row.paid_at || "paid",100)}\`;
+      const result = await dispatchDirectorEvent(env, {
+        event_type: "manual_payment_recorded", source_table: table, source_id: id, idempotency_key: eventKey,
+        message: \`Tidori finance: PAYMENT RECEIVED (manually recorded). Service: Pastor appointment — \${clean(row.appointment_type,50)}. Payer: \${clean(row.full_name,70)}. Amount: \${clean(row.currency || "UGX",3)} \${Number(row.fee_amount || 0).toLocaleString()}. Method: \${clean(row.payment_method || "Not specified",50)}. Ref: \${clean(row.payment_reference || "Not supplied",70)}. \${kampalaTimestamp(row.paid_at || row.updated_at || new Date())}.\`,
+        payload: { service: "Pastor appointment", payer: row.full_name, amount: row.fee_amount, currency: row.currency || "UGX", payment_method: row.payment_method, reference: row.payment_reference, status: "paid", recorded_by: access.user.id },
+      });
+      return json({ success: true, notification: result });
+    }
+    const rows = await supabaseRequest(env,
+      \`finance_expenses?select=id,expense_date,category,description,amount,currency,payment_method,reference,created_at& id=eq.\${encodeURIComponent(id)}&limit=1\`.replace("& id=", "&id="));
+    const row = rows?.[0];
+    if (!row) return json({ error: "The financial expense record was not found." }, 404);
+    const result = await dispatchDirectorEvent(env, {
+      event_type: "expense_recorded", source_table: table, source_id: id,
+      idempotency_key: \`expense_recorded:finance_expenses:\${row.id}\`,
+      message: \`Tidori finance: EXPENSE RECORDED. Category/service: \${clean(row.category,60)}. Details: \${clean(row.description,90)}. Amount: \${clean(row.currency || "UGX",3)} \${Number(row.amount || 0).toLocaleString()}. Method: \${clean(row.payment_method || "Not specified",50)}. Ref: \${clean(row.reference || "Not supplied",70)}. Date: \${clean(row.expense_date,30)}. Recorded: \${kampalaTimestamp(row.created_at || new Date())}.\`,
+      payload: { category: row.category, description: row.description, amount: row.amount, currency: row.currency || "UGX", payment_method: row.payment_method, reference: row.reference, status: "expense_recorded", recorded_by: access.user.id },
+    });
+    return json({ success: true, notification: result });
+  } catch (error) {
+    console.error("Manual financial event notification failed:", error.message);
+    return json({ error: "The financial record was saved, but its Director notification could not be processed." }, 502);
+  }
+}
+
 async function directorNotificationsApi(request, env) {
   const access = await requireSuperAdmin(request, env);
   if (access.error) return access.error;
@@ -2216,6 +2258,7 @@ export default {
       if (url.pathname === "/api/verification/challenge" && request.method === "POST") return await verificationApi(request, env, "challenge");
       if (url.pathname === "/api/verification/verify" && request.method === "POST") return await verificationApi(request, env, "verify");
       if (url.pathname === "/api/admin/director-notifications" && ["GET", "POST", "PATCH"].includes(request.method)) return await directorNotificationsApi(request, env);
+      if (url.pathname === "/api/admin/financial-event" && request.method === "POST") return await manualFinancialEventApi(request, env);
       if (url.pathname === "/api/admin/sms-settings" && ["GET", "PATCH"].includes(request.method)) {
         return await adminSmsSettings(request, env);
       }

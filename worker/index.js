@@ -223,7 +223,7 @@ async function verifySupabaseSendSmsHook(rawBody, request, secret) {
   const id = request.headers.get("webhook-id") || "";
   const timestamp = request.headers.get("webhook-timestamp") || "";
   const signatures = request.headers.get("webhook-signature") || "";
-  if (!id || !/^\\d+$/.test(timestamp) || Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > 300) return false;
+  if (!id || !/^\d+$/.test(timestamp) || Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > 300) return false;
   const encodedSecret = secret.slice("v1,whsec_".length);
   let keyBytes;
   try {

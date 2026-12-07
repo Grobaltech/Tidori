@@ -5,7 +5,7 @@ import LocationPicker from '../components/LocationPicker';
 import IdentityOcrScanner from '../components/IdentityOcrScanner';
 import { supabase, supabaseReady } from '../lib/supabase';
 
-const empty = { applicant_name:'', applicant_first_name:'', applicant_surname:'', applicant_other_names:'', class_applied_for:'', level_applied_for:'', guardian_name:'', guardian_first_name:'', guardian_surname:'', guardian_other_names:'', guardian_contact:'', guardian_email:'', region:'', district:'', county:'', subcounty:'', parish:'', village:'', former_school:'', stipulated_results:'', first_choice:'', option_one:'', option_two:'', national_id_number:'' };
+const empty = { applicant_name:'', applicant_first_name:'', applicant_surname:'', applicant_other_names:'', applicant_phone:'', class_applied_for:'', level_applied_for:'', responsible_contact_type:'guardian', parent1_name:'', parent1_phone:'', parent2_name:'', parent2_phone:'', guardian_name:'', guardian_contact:'', guardian_email:'', region:'', district:'', county:'', subcounty:'', parish:'', village:'', former_school:'', stipulated_results:'', first_choice:'', option_one:'', option_two:'', national_id_number:'' };
 export default function Bursaries() {
   const [params] = useSearchParams();
   const [user,setUser] = useState(null);
@@ -22,6 +22,8 @@ export default function Bursaries() {
   const [results,setResults] = useState([]);
   const [nationalIdFile,setNationalIdFile] = useState(null);
   const [passportFile,setPassportFile] = useState(null);
+  const [phoneChallenges,setPhoneChallenges] = useState({});
+  const [phoneVerified,setPhoneVerified] = useState({});
 
   const set = (key,value) => setForm(current=>({...current,[key]:value}));
   const setNamePart = (person,part,value) => setForm(current => {
@@ -52,6 +54,41 @@ export default function Bursaries() {
   const loadApplications = async () => {
     const data = await api('/api/bursary/applications');
     setRows(data.applications || []);
+  };
+
+  const sendPhoneCode = async (role, phone) => {
+    if (!phone?.trim()) { setError('Enter the phone number before requesting a code.'); return; }
+    setError(''); setNotice('');
+    try {
+      const data = await api('/api/verification/challenge',{method:'POST',body:JSON.stringify({application_id:application?.id,contact_role:role,phone})});
+      setPhoneChallenges(current=>({...current,[role]:{...current[role],challengeId:data.challenge_id,code:'',phone}}));
+      setPhoneVerified(current=>({...current,[role]:null}));
+      setNotice('Verification code sent. It expires in five minutes.');
+    } catch(e) { setError(e.message); }
+  };
+
+  const verifyPhoneCode = async (role) => {
+    const challenge = phoneChallenges[role];
+    if (!challenge?.challengeId || !challenge.code) { setError('Enter the six-digit code sent to this phone.'); return; }
+    setError(''); setNotice('');
+    try {
+      const data = await api('/api/verification/verify',{method:'POST',body:JSON.stringify({challenge_id:challenge.challengeId,code:challenge.code})});
+      setPhoneVerified(current=>({...current,[role]:{phone:data.phone,verifiedAt:data.verified_at}}));
+      setPhoneChallenges(current=>({...current,[role]:{...current[role],challengeId:null,code:''}}));
+      setNotice('Phone number verified successfully.');
+    } catch(e) { setError(e.message); }
+  };
+
+  const contactVerification = (role, phone) => {
+    const verified = phoneVerified[role]?.phone === phone;
+    const challenge = phoneChallenges[role] || {};
+    if (!phone?.trim()) return null;
+    return <div className="mt-2 rounded-lg border border-[#4a4c70]/15 bg-white/70 p-3 sm:col-span-2">
+      <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-semibold text-navy">{role.replaceAll('_',' ')} phone verification</span>{verified ? <span className="text-xs font-semibold text-green-700">Verified</span> : <span className="text-xs text-amber-700">Verification required</span>}</div>
+      {!verified && <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+        {challenge.challengeId ? <><input className="field min-w-0 flex-1" inputMode="numeric" maxLength={6} placeholder="Six-digit code" value={challenge.code||''} onChange={e=>setPhoneChallenges(current=>({...current,[role]:{...current[role],code:e.target.value.replace(/\D/g,'').slice(0,6)}}))}/><button type="button" className="btn-custom !px-4" onClick={()=>verifyPhoneCode(role)}>Verify code</button></> : <button type="button" className="btn-custom !px-4" onClick={()=>sendPhoneCode(role,phone)}>Send verification code</button>}
+      </div>}
+    </div>;
   };
 
   useEffect(()=>{
@@ -139,8 +176,23 @@ export default function Bursaries() {
           <div className="grid gap-4 sm:grid-cols-2">
             {nameFields('applicant','Applicant name')}
             {['class_applied_for','level_applied_for'].map(key=><label key={key} className="block text-sm font-semibold text-navy">{({class_applied_for:'Class applied for',level_applied_for:'Level applied for'})[key]}{key==='class_applied_for'?<select className="field mt-2" required value={form[key]} onChange={e=>set(key,e.target.value)}><option value="">Choose class</option><optgroup label="Nursery"><option value="Baby Class">Baby Class</option><option value="Middle Class">Middle Class</option><option value="Top Class">Top Class</option></optgroup><optgroup label="Primary"><option value="Primary 1 (P1)">Primary 1 (P1)</option><option value="Primary 2 (P2)">Primary 2 (P2)</option><option value="Primary 3 (P3)">Primary 3 (P3)</option><option value="Primary 4 (P4)">Primary 4 (P4)</option><option value="Primary 5 (P5)">Primary 5 (P5)</option><option value="Primary 6 (P6)">Primary 6 (P6)</option><option value="Primary 7 (P7)">Primary 7 (P7)</option></optgroup><optgroup label="Secondary"><option value="Senior 1 (S1)">Senior 1 (S1)</option><option value="Senior 2 (S2)">Senior 2 (S2)</option><option value="Senior 3 (S3)">Senior 3 (S3)</option><option value="Senior 4 (S4)">Senior 4 (S4)</option><option value="Senior 5 (S5)">Senior 5 (S5)</option><option value="Senior 6 (S6)">Senior 6 (S6)</option></optgroup></select>:<input className="field mt-2" required value={form[key]} onChange={e=>set(key,e.target.value)} maxLength="160"/>}</label>)}
-            {nameFields('guardian','Guardian name')}
-            {['guardian_contact','guardian_email','former_school','first_choice','option_one','option_two','national_id_number'].map(key=><label key={key} className="block text-sm font-semibold text-navy">{({guardian_contact:'Guardian contact',guardian_email:'Guardian email',former_school:'Former school',first_choice:'First school choice',option_one:'School option one',option_two:'School option two',national_id_number:'National Identification Number (NIN)'})[key]}<input className="field mt-2" required type={key==='guardian_email'?'email':'text'} value={form[key]} onChange={e=>set(key,e.target.value)} maxLength={key==='national_id_number'?20:160}/></label>)}
+            <label className="block text-sm font-semibold text-navy sm:col-span-2">Applicant phone number <span className="font-normal text-gray-500">(optional, but must be verified if entered)</span><input className="field mt-2" type="tel" value={form.applicant_phone} onChange={e=>{set('applicant_phone',e.target.value);setPhoneVerified(v=>({...v,applicant:null}));}} placeholder="07XXXXXXXX or +2567XXXXXXXX"/></label>
+            {contactVerification('applicant',form.applicant_phone)}
+            <label className="block text-sm font-semibold text-navy sm:col-span-2">Responsible contact type<select className="field mt-2" required value={form.responsible_contact_type} onChange={e=>set('responsible_contact_type',e.target.value)}><option value="parents">Parent(s)</option><option value="guardian">Guardian</option></select></label>
+            {form.responsible_contact_type==='parents' ? <>
+              <label className="block text-sm font-semibold text-navy">First parent name<input className="field mt-2" required value={form.parent1_name} onChange={e=>set('parent1_name',e.target.value)} maxLength={160}/></label>
+              <label className="block text-sm font-semibold text-navy">First parent phone<input className="field mt-2" required type="tel" value={form.parent1_phone} onChange={e=>{set('parent1_phone',e.target.value);setPhoneVerified(v=>({...v,parent_1:null}));}} placeholder="07XXXXXXXX or +2567XXXXXXXX"/></label>
+              {contactVerification('parent_1',form.parent1_phone)}
+              <label className="block text-sm font-semibold text-navy">Second parent name <span className="font-normal text-gray-500">(optional)</span><input className="field mt-2" value={form.parent2_name} onChange={e=>set('parent2_name',e.target.value)} maxLength={160}/></label>
+              <label className="block text-sm font-semibold text-navy">Second parent phone <span className="font-normal text-gray-500">(optional)</span><input className="field mt-2" type="tel" value={form.parent2_phone} onChange={e=>{set('parent2_phone',e.target.value);setPhoneVerified(v=>({...v,parent_2:null}));}} placeholder="07XXXXXXXX or +2567XXXXXXXX"/></label>
+              {contactVerification('parent_2',form.parent2_phone)}
+            </> : <>
+              <label className="block text-sm font-semibold text-navy">Guardian name<input className="field mt-2" required value={form.guardian_name} onChange={e=>set('guardian_name',e.target.value)} maxLength={160}/></label>
+              <label className="block text-sm font-semibold text-navy">Guardian phone<input className="field mt-2" required type="tel" value={form.guardian_contact} onChange={e=>{set('guardian_contact',e.target.value);setPhoneVerified(v=>({...v,guardian:null}));}} placeholder="07XXXXXXXX or +2567XXXXXXXX"/></label>
+              {contactVerification('guardian',form.guardian_contact)}
+              <label className="block text-sm font-semibold text-navy sm:col-span-2">Guardian email <span className="font-normal text-gray-500">(optional)</span><input className="field mt-2" type="email" value={form.guardian_email} onChange={e=>set('guardian_email',e.target.value)} maxLength={160}/></label>
+            </>}
+            {['former_school','first_choice','option_one','option_two','national_id_number'].map(key=><label key={key} className="block text-sm font-semibold text-navy">{({former_school:'Former school',first_choice:'First school choice',option_one:'School option one',option_two:'School option two',national_id_number:'National Identification Number (NIN)'})[key]}<input className="field mt-2" required value={form[key]} onChange={e=>set(key,e.target.value)} maxLength={key==='national_id_number'?20:160}/></label>)}
           </div>
           <div className="bursary-section my-6"><IdentityOcrScanner nin={form.national_id_number} onNinChange={value=>set('national_id_number',value)} title="Applicant identity document checks" showIntro={false} /></div>
           <div className="bursary-section mt-5 grid gap-4 sm:grid-cols-2">

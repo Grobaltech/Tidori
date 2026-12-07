@@ -10,7 +10,7 @@ function normalizeUgandanPhone(value) {
 }
 
 function maskPhone(value) {
-  const digits = String(value || '').replace(/\\D/g, '');
+  const digits = String(value || '').replace(/\D/g, '');
   return digits.length >= 4 ? `•••• ${digits.slice(-4)}` : 'your registered phone';
 }
 

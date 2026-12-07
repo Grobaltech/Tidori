@@ -22,3 +22,10 @@ jobs:
         run: node --check worker/index.js
       - name: Build website
         run: npm run build
+      - name: Upload production website assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: tidori-web-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 2

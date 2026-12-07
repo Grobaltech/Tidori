@@ -160,13 +160,13 @@ export default function MfaSecurityPage() {
     <section className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-sm sm:p-8">
       <p className="text-xs font-bold uppercase tracking-widest text-[#009cff]">Tidori Ministries · Account security</p>
       <h1 className="mt-2 text-2xl font-bold text-[#191c24]">Verify your identity by SMS</h1>
-      <p className="mt-2 text-sm leading-6 text-gray-600">A one-time security code will be sent to {phoneLabel || 'your registered phone number'}. Enter it below to access the Super Admin dashboard.</p>
+      <p className="mt-2 text-sm leading-6 text-gray-600">{needsPhone ? 'This Super Admin account has no registered mobile number. Enter a Ugandan mobile number and verify the SMS code. Tidori will automatically attach the verified number to your account.' : `A one-time security code will be sent to ${phoneLabel || 'your registered phone number'}. Enter it below to access the Super Admin dashboard.`}</p>
       {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {needsPhone ? <form onSubmit={enrollPhone} className="mt-5 space-y-3">
         <label className="block text-sm font-semibold text-[#191c24]">Super Admin mobile number
           <input className="mt-2 w-full rounded-lg border border-gray-200 px-4 py-3" type="tel" inputMode="tel" autoComplete="tel" value={phoneInput} onChange={e=>setPhoneInput(e.target.value)} placeholder="07XXXXXXXX or +2567XXXXXXXX" required />
         </label>
-        <button disabled={sending} className="w-full rounded-lg bg-[#009cff] px-5 py-3 font-semibold text-white disabled:opacity-50">{sending ? 'Registering phone…' : 'Register phone and send code'}</button>
+        <button disabled={sending} className="w-full rounded-lg bg-[#009cff] px-5 py-3 font-semibold text-white disabled:opacity-50">{sending ? 'Sending verification code…' : 'Send verification code'}</button>
       </form> : <form onSubmit={verify} className="mt-5 space-y-3">
         <label className="block text-sm font-semibold text-[#191c24]">SMS verification code
           <input className="mt-2 w-full rounded-lg border border-gray-200 px-4 py-3 text-center text-xl tracking-[0.35em]" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,'').slice(0,8))} placeholder="000000" required />

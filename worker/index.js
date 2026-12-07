@@ -1409,7 +1409,7 @@ async function verifyPayment(env, trackingId, merchantReference) {
   };
 
   if (merchantReference.startsWith("TIDORI-BURSARY-")) {
-    const records = await supabaseRequest(env, `bursary_applications?select=id,application_fee,currency,payment_status,pesapal_order_tracking_id&merchant_reference=eq.${encodeURIComponent(merchantReference)}&limit=1`);
+    const records = await supabaseRequest(env, `bursary_applications?select=id,applicant_name,application_fee,currency,payment_status,pesapal_order_tracking_id&merchant_reference=eq.${encodeURIComponent(merchantReference)}&limit=1`);
     const application = records?.[0];
     if (!application) throw new Error("No matching bursary application payment exists.");
     if (application.pesapal_order_tracking_id && application.pesapal_order_tracking_id !== trackingId) throw new Error("This bursary reference is already linked to a different Pesapal transaction.");
@@ -1435,6 +1435,15 @@ async function verifyPayment(env, trackingId, merchantReference) {
           : null,
       }),
     });
+    if (amountMatches && updated?.length && ["paid","failed","reversed"].includes(paymentStatus)) {
+      const eventType = paymentStatus === "paid" ? "payment_succeeded" : paymentStatus === "failed" ? "payment_failed" : "payment_reversed";
+      await dispatchDirectorEvent(env, {
+        event_type: eventType, source_table: "bursary_applications", source_id: application.id,
+        idempotency_key: `${eventType}:bursary_applications:${application.id}:${trackingId}`,
+        message: `Tidori finance: ${paymentStatus === "paid" ? "PAYMENT RECEIVED" : paymentStatus.toUpperCase()}. Service: Bursary application fee. Payer: ${clean(application.applicant_name,70)}. Amount: ${data.currency} ${Number(data.amount).toLocaleString()}. Method: ${clean(data.payment_method || "Pesapal",50)}. Ref: ${clean(data.confirmation_code || merchantReference,70)}. ${kampalaTimestamp(data.created_date || new Date())}.`,
+        payload: { service: "Bursary application fee", payer: application.applicant_name, amount: data.amount, currency: data.currency, payment_method: data.payment_method || "Pesapal", reference: merchantReference, status: paymentStatus },
+      });
+    }
     return { paymentStatus: amountMatches ? paymentStatus : "pending", pesapalStatus: paymentStatus,
       amount: data.amount, currency: data.currency, bursary: true, updated: Boolean(updated?.length),
       amountMatches, currencyConverted: amountCheck.converted, requiresReview: !amountMatches };
@@ -1442,7 +1451,7 @@ async function verifyPayment(env, trackingId, merchantReference) {
 
   if (merchantReference.startsWith("TIDORI-APPT-")) {
     const records = await supabaseRequest(env,
-      `appointments?select=id,fee_amount,currency,payment_status,pesapal_order_tracking_id&pesapal_merchant_reference=eq.${encodeURIComponent(merchantReference)}&limit=1`
+      `appointments?select=id,full_name,appointment_type,fee_amount,currency,payment_status,pesapal_order_tracking_id&pesapal_merchant_reference=eq.${encodeURIComponent(merchantReference)}&limit=1`
     );
     const appointment = records?.[0];
     if (!appointment) throw new Error("No matching appointment payment record exists.");
@@ -1468,13 +1477,22 @@ async function verifyPayment(env, trackingId, merchantReference) {
           ...(data.confirmation_code ? { payment_reference: clean(data.confirmation_code, 120) } : {}),
         }) }
     );
+    if (amountMatches && updated?.length && ["paid","failed","reversed"].includes(paymentStatus)) {
+      const eventType = paymentStatus === "paid" ? "payment_succeeded" : paymentStatus === "failed" ? "payment_failed" : "payment_reversed";
+      await dispatchDirectorEvent(env, {
+        event_type: eventType, source_table: "appointments", source_id: appointment.id,
+        idempotency_key: `${eventType}:appointments:${appointment.id}:${trackingId}`,
+        message: `Tidori finance: ${paymentStatus === "paid" ? "PAYMENT RECEIVED" : paymentStatus.toUpperCase()}. Service: Pastor appointment — ${clean(appointment.appointment_type,50)}. Payer: ${clean(appointment.full_name,70)}. Amount: ${data.currency} ${Number(data.amount).toLocaleString()}. Method: ${clean(data.payment_method || "Pesapal",50)}. Ref: ${clean(data.confirmation_code || merchantReference,70)}. ${kampalaTimestamp(data.created_date || new Date())}.`,
+        payload: { service: "Pastor appointment", payer: appointment.full_name, amount: data.amount, currency: data.currency, payment_method: data.payment_method || "Pesapal", reference: merchantReference, status: paymentStatus },
+      });
+    }
     return { paymentStatus: amountMatches ? paymentStatus : "pending", pesapalStatus: paymentStatus,
       amount: data.amount, currency: data.currency, paymentMethod: data.payment_method,
       appointment: true, updated: Boolean(updated?.length), amountMatches, currencyConverted: amountCheck.converted, requiresReview: !amountMatches };
   }
 
   const records = await supabaseRequest(env,
-    `donation_pledges?select=id,amount,currency,pesapal_amount,exchange_rate_used,status,pesapal_order_tracking_id&merchant_reference=eq.${encodeURIComponent(merchantReference)}&limit=1`
+    `donation_pledges?select=id,name,amount,currency,pesapal_amount,exchange_rate_used,status,pesapal_order_tracking_id&merchant_reference=eq.${encodeURIComponent(merchantReference)}&limit=1`
   );
   const donation = records?.[0];
   if (!donation) throw new Error("No matching donation record exists for this Pesapal transaction.");
@@ -1515,9 +1533,16 @@ async function verifyPayment(env, trackingId, merchantReference) {
       }),
     }
   );
-  // Notify only when the verified Pesapal status first transitions to paid.
-  if (amountMatches && paymentStatus === "paid" && updated?.length) {
-    await sendPushToAdmins(env, 'Successful Tidori payment', `${data.currency} ${Number(data.amount).toLocaleString()} donation received and verified.`, '/admin');
+  // Notify only after the provider reference and collected amount are verified.
+  if (amountMatches && updated?.length && ["paid","failed","reversed"].includes(paymentStatus)) {
+    const eventType = paymentStatus === "paid" ? "payment_succeeded" : paymentStatus === "failed" ? "payment_failed" : "payment_reversed";
+    await dispatchDirectorEvent(env, {
+      event_type: eventType, source_table: "donation_pledges", source_id: donation.id,
+      idempotency_key: `${eventType}:donation_pledges:${donation.id}:${trackingId}`,
+      message: `Tidori finance: ${paymentStatus === "paid" ? "PAYMENT RECEIVED" : paymentStatus.toUpperCase()}. Service: Donation / giving. Payer: ${clean(donation.name,70)}. Amount: ${data.currency} ${Number(data.amount).toLocaleString()}. Method: ${clean(data.payment_method || "Pesapal",50)}. Ref: ${clean(data.confirmation_code || merchantReference,70)}. ${kampalaTimestamp(data.created_date || new Date())}.`,
+      payload: { service: "Donation / giving", payer: donation.name, amount: data.amount, currency: data.currency, payment_method: data.payment_method || "Pesapal", reference: merchantReference, status: paymentStatus },
+    });
+    if (paymentStatus === "paid") await sendPushToAdmins(env, 'Successful Tidori payment', `${data.currency} ${Number(data.amount).toLocaleString()} donation received and verified.`, '/admin');
   }
   return { paymentStatus: amountMatches ? paymentStatus : "pending", pesapalStatus: paymentStatus,
     amount: data.amount, currency: data.currency, paymentMethod: data.payment_method,

@@ -91,7 +91,7 @@ export default function MfaSecurityPage() {
         }
         if (!active) return;
         setFactorId(activePhoneFactor.id);
-        setPhoneLabel(maskPhone(activePhoneFactor.phone || profile.phone));
+        setPhoneLabel(maskPhone(activePhoneFactor.phone || profile.phone || auth.user.phone));
         const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
         if (assuranceError) throw assuranceError;
         const hasVerifiedPhone = (factors?.phone || []).some(item => item.status === 'verified');

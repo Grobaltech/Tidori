@@ -4,8 +4,8 @@ import { supabase, supabaseReady } from '../lib/supabase';
 
 function normalizeUgandanPhone(value) {
   const raw = String(value || '').trim();
-  if (!raw || !/^\\+?[0-9\\s().-]+$/.test(raw)) return null;
-  let digits = raw.replace(/\\D/g, '');
+  if (!raw || !/^\+?[0-9\s().-]+$/.test(raw)) return null;
+  let digits = raw.replace(/\D/g, '');
   if (digits.startsWith('256')) digits = digits.slice(3);
   else if (digits.startsWith('0')) digits = digits.slice(1);
   if (!/^[37][0-9]{8}$/.test(digits)) return null;

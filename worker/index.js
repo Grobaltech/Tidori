@@ -266,11 +266,6 @@ function maskTidoriPhone(phone) {
   return digits.length >= 4 ? `•••• ${digits.slice(-4)}` : "";
 }
 
-async function sha256Hex(value) {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
-  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
-}
-
 function randomHex(length = 16) {
   const bytes = crypto.getRandomValues(new Uint8Array(length));
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");

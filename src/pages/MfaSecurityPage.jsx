@@ -133,7 +133,7 @@ export default function MfaSecurityPage() {
         </label>
         <button disabled={busy || sending || !challengeId || code.length !== 6} className="w-full rounded-lg bg-[#009cff] px-5 py-3 font-semibold text-white disabled:opacity-50">{busy ? 'Verifying…' : 'Verify and continue'}</button>
       </form>}
-      {!needsPhone && <button type="button" onClick={() => sendCode()} disabled={sending || resendIn > 0 || !challengeId} className="mt-4 text-sm font-semibold text-[#009cff] disabled:text-gray-400">{sending ? 'Sending code…' : resendIn > 0 ? `Resend code in ${resendIn}s` : 'Send a new code'}</button>}
+      {!needsPhone && <button type="button" onClick={() => sendCode()} disabled={sending || resendIn > 0} className="mt-4 text-sm font-semibold text-[#009cff] disabled:text-gray-400">{sending ? 'Sending code…' : resendIn > 0 ? `Resend code in ${resendIn}s` : 'Send a new code'}</button>}
       <p className="mt-4 text-xs leading-5 text-gray-500">Tidori issues and verifies one-time codes on its server. Codes expire after five minutes, are single-use, and have attempt and resend limits. Your verified number is saved in Supabase Auth and your Tidori profile.</p>
       <button type="button" onClick={async()=>{await supabase.auth.signOut();navigate('/login',{replace:true});}} className="mt-4 text-sm text-gray-500 underline">Sign out</button>
     </section>

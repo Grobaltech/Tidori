@@ -111,7 +111,17 @@ async function requireSuperAdmin(request, env) {
   const authUser = await authResponse.json();
   const profiles = await supabaseRequest(env, `profiles?select=role&id=eq.${encodeURIComponent(authUser.id)}&limit=1`);
   if (profiles?.[0]?.role !== "super_admin") return { error: json({ error: "Only the Tidori super administrator can manage this setting." }, 403) };
-  if (readJwtClaims(accessToken).aal !== "aal2") return { error: json({ error: "Complete your authenticator verification before using Super Admin controls.", code: "MFA_REQUIRED" }, 403) };
+  const claims = readJwtClaims(accessToken);
+  if (claims.aal !== "aal2") return { error: json({ error: "Complete SMS two-factor authentication before using Super Admin controls.", code: "PHONE_MFA_REQUIRED" }, 403) };
+  const factorResponse = await fetch(`${env.SUPABASE_URL}/rest/v1/auth/factors`, {
+    headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
+  });
+  if (!factorResponse.ok) return { error: json({ error: "Could not verify your SMS security factor. Sign in again.", code: "PHONE_MFA_REQUIRED" }, 403) };
+  const factors = await factorResponse.json().catch(() => ({}));
+  const factorRows = Array.isArray(factors) ? factors : [];
+  const phoneVerified = factorRows.some(item => item.factor_type === "phone" && item.status === "verified");
+  const totpVerified = factorRows.some(item => item.factor_type === "totp" && item.status === "verified");
+  if (!phoneVerified || totpVerified) return { error: json({ error: "A verified SMS phone factor is required. Authenticator-app factors are not accepted.", code: "PHONE_MFA_REQUIRED" }, 403) };
   return { user: authUser };
 }
 
@@ -192,10 +202,69 @@ async function requireSmsAdmin(request, env) {
   if (!["admin", "super_admin"].includes(profiles?.[0]?.role)) {
     return { error: json({ error: "Only Tidori administrators can access the SMS Centre." }, 403) };
   }
-  if (profiles?.[0]?.role === "super_admin" && readJwtClaims(accessToken).aal !== "aal2") {
-    return { error: json({ error: "Complete your authenticator verification before using Super Admin SMS controls.", code: "MFA_REQUIRED" }, 403) };
+  if (profiles?.[0]?.role === "super_admin") {
+    const claims = readJwtClaims(accessToken);
+    if (claims.aal !== "aal2") return { error: json({ error: "Complete SMS two-factor authentication before using Super Admin SMS controls.", code: "PHONE_MFA_REQUIRED" }, 403) };
+    const factorResponse = await fetch(`${env.SUPABASE_URL}/rest/v1/auth/factors`, {
+      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
+    });
+    if (!factorResponse.ok) return { error: json({ error: "Could not verify your SMS security factor.", code: "PHONE_MFA_REQUIRED" }, 403) };
+    const factors = await factorResponse.json().catch(() => ({}));
+    const factorRows = Array.isArray(factors) ? factors : [];
+    const phoneVerified = factorRows.some(item => item.factor_type === "phone" && item.status === "verified");
+    const totpVerified = factorRows.some(item => item.factor_type === "totp" && item.status === "verified");
+    if (!phoneVerified || totpVerified) return { error: json({ error: "A verified SMS phone factor is required. Authenticator-app factors are not accepted.", code: "PHONE_MFA_REQUIRED" }, 403) };
   }
   return { user: authUser };
+}
+
+async function verifySupabaseSendSmsHook(rawBody, request, secret) {
+  if (!secret || !secret.startsWith("v1,whsec_")) return false;
+  const id = request.headers.get("webhook-id") || "";
+  const timestamp = request.headers.get("webhook-timestamp") || "";
+  const signatures = request.headers.get("webhook-signature") || "";
+  if (!id || !/^\d+$/.test(timestamp) || Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > 300) return false;
+  const encodedSecret = secret.slice("v1,whsec_".length);
+  let keyBytes;
+  try {
+    const binary = atob(encodedSecret);
+    keyBytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+  } catch { return false; }
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signed = new TextEncoder().encode(`${id}.${timestamp}.${rawBody}`);
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, signed));
+  const expected = btoa(String.fromCharCode(...digest));
+  return signatures.split(" ").some(value => {
+    const [version, signature] = value.split(",");
+    if (version !== "v1" || !signature || signature.length !== expected.length) return false;
+    let diff = 0;
+    for (let i = 0; i < expected.length; i += 1) diff |= signature.charCodeAt(i) ^ expected.charCodeAt(i);
+    return diff === 0;
+  });
+}
+
+async function supabaseSendSmsHook(request, env) {
+  if (request.method !== "POST") return json({ error: { message: "Method not allowed." } }, 405);
+  if (!env.SUPABASE_SEND_SMS_HOOK_SECRET || !env.SMSUG_API_KEY || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+    return json({ error: { message: "The Tidori SMS authentication hook is not configured." } }, 503);
+  }
+  const rawBody = await request.text();
+  if (rawBody.length > 20000) return json({ error: { message: "Payload too large." } }, 413);
+  if (!await verifySupabaseSendSmsHook(rawBody, request, env.SUPABASE_SEND_SMS_HOOK_SECRET)) {
+    return json({ error: { message: "Invalid Supabase SMS hook signature." } }, 401);
+  }
+  let event;
+  try { event = JSON.parse(rawBody); } catch { return json({ error: { message: "Invalid JSON." } }, 400); }
+  const phone = normaliseUgandanMobile(event?.user?.phone);
+  const otp = clean(event?.sms?.otp, 12);
+  if (!phone || !/^[0-9]{6,8}$/.test(otp)) return json({ error: { message: "The authentication phone or OTP is invalid." } }, 400);
+  try {
+    await sendTransactionalSms(env, phone, `Tidori login code: ${otp}. Expires in 5 minutes. Do not share this code.`, "Tidori verification", request.headers.get("webhook-id") || crypto.randomUUID());
+    return json({});
+  } catch (error) {
+    console.error("Supabase SMS hook delivery failed:", error.message);
+    return json({ error: { message: "Tidori could not deliver the authentication code. Please try again." } }, 502);
+  }
 }
 
 async function smsugRequest(env, path, options = {}) {
@@ -2277,6 +2346,9 @@ export default {
       }
       if (url.pathname === "/api/webhooks/smsug" && ["GET", "POST"].includes(request.method)) {
         return await smsugDeliveryWebhook(request, env);
+      }
+      if (url.pathname === "/api/auth/hooks/send-sms" && request.method === "POST") {
+        return await supabaseSendSmsHook(request, env);
       }
       if (url.pathname === "/api/admin/sms" && ["GET", "POST"].includes(request.method)) {
         return await adminSmsApi(request, env);

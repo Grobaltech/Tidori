@@ -19,9 +19,7 @@ export default function MfaSecurityPage() {
   const [loading, setLoading] = useState(true);
   const [factorId, setFactorId] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
-  const [enrolledPhone, setEnrolledPhone] = useState('');
   const [needsPhone, setNeedsPhone] = useState(false);
-  const [userId, setUserId] = useState('');
   const [phoneLabel, setPhoneLabel] = useState('');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
@@ -68,7 +66,6 @@ export default function MfaSecurityPage() {
         if (!supabaseReady || !supabase) throw new Error('Account security is not configured.');
         const { data: auth, error: authError } = await supabase.auth.getUser();
         if (authError || !auth.user) { navigate('/login', { replace: true }); return; }
-        setUserId(auth.user.id);
         const { data: profile, error: profileError } = await supabase.from('profiles').select('role,phone').eq('id', auth.user.id).maybeSingle();
         if (profileError) throw profileError;
         if (profile?.role !== 'super_admin') { navigate('/admin', { replace: true }); return; }
@@ -94,7 +91,6 @@ export default function MfaSecurityPage() {
         }
         if (!active) return;
         setFactorId(activePhoneFactor.id);
-        setEnrolledPhone(activePhoneFactor.phone || profile.phone || '');
         setPhoneLabel(maskPhone(activePhoneFactor.phone || profile.phone));
         const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
         if (assuranceError) throw assuranceError;
@@ -124,7 +120,6 @@ export default function MfaSecurityPage() {
       const { data: enrolled, error: enrollError } = await supabase.auth.mfa.enroll({ factorType: 'phone', phone, friendlyName: 'Tidori Super Admin SMS' });
       if (enrollError) throw enrollError;
       setFactorId(enrolled.id);
-      setEnrolledPhone(phone);
       setPhoneLabel(maskPhone(phone));
       setNeedsPhone(false);
       await startChallenge(enrolled.id);

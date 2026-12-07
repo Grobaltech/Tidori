@@ -245,7 +245,7 @@ async function verifySupabaseSendSmsHook(rawBody, request, secret) {
 
 async function attachVerifiedSuperAdminPhone(request, env) {
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
-  const accessToken = (request.headers.get("authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  const accessToken = (request.headers.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1];
   if (!accessToken) return json({ error: "Sign in again before saving your verified phone number." }, 401);
   const authResponse = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
     headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
@@ -281,7 +281,7 @@ async function attachVerifiedSuperAdminPhone(request, env) {
   await supabaseRequest(env, `profiles?id=eq.${encodeURIComponent(authUser.id)}`, {
     method: "PATCH", headers: { prefer: "return=minimal" }, body: JSON.stringify({ phone }),
   });
-  return json({ success: true, phone: `•••• ${phone.slice(-4)}", message: "Your verified mobile number has been attached to your Tidori account." });
+  return json({ success: true, phone: `•••• ${phone.slice(-4)}`, message: "Your verified mobile number has been attached to your Tidori account." });
 }
 
 async function supabaseSendSmsHook(request, env) {

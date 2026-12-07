@@ -90,6 +90,15 @@ async function ensurePesapalIpn(env, token, origin) {
   return created;
 }
 
+function readJwtClaims(token) {
+  try {
+    const segment = String(token || "").split(".")[1];
+    if (!segment) return {};
+    const base64 = segment.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(segment.length / 4) * 4, "=");
+    return JSON.parse(atob(base64));
+  } catch { return {}; }
+}
+
 async function requireSuperAdmin(request, env) {
   const authorization = request.headers.get("authorization") || "";
   const accessToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
@@ -101,7 +110,8 @@ async function requireSuperAdmin(request, env) {
   if (!authResponse.ok) return { error: json({ error: "Your session is invalid or has expired. Please sign in again." }, 401) };
   const authUser = await authResponse.json();
   const profiles = await supabaseRequest(env, `profiles?select=role&id=eq.${encodeURIComponent(authUser.id)}&limit=1`);
-  if (profiles?.[0]?.role !== "super_admin") return { error: json({ error: "Only the Tidori super administrator can manage Pesapal IPN settings." }, 403) };
+  if (profiles?.[0]?.role !== "super_admin") return { error: json({ error: "Only the Tidori super administrator can manage this setting." }, 403) };
+  if (readJwtClaims(accessToken).aal !== "aal2") return { error: json({ error: "Complete your authenticator verification before using Super Admin controls.", code: "MFA_REQUIRED" }, 403) };
   return { user: authUser };
 }
 
@@ -181,6 +191,9 @@ async function requireSmsAdmin(request, env) {
   const profiles = await supabaseRequest(env, `profiles?select=role&id=eq.${encodeURIComponent(authUser.id)}&limit=1`);
   if (!["admin", "super_admin"].includes(profiles?.[0]?.role)) {
     return { error: json({ error: "Only Tidori administrators can access the SMS Centre." }, 403) };
+  }
+  if (profiles?.[0]?.role === "super_admin" && readJwtClaims(accessToken).aal !== "aal2") {
+    return { error: json({ error: "Complete your authenticator verification before using Super Admin SMS controls.", code: "MFA_REQUIRED" }, 403) };
   }
   return { user: authUser };
 }
@@ -445,6 +458,7 @@ async function verificationApi(request, env, action) {
       }).catch(() => {});
       return json({ error: error.message || "Could not send the verification code." }, 502);
     }
+    await recordSecurityAudit(env, { actor_user_id: access.user.id, application_id: applicationId, event_type: "phone_verification_code_sent", details: { contact_role: role, destination_last4: phone.slice(-4) } });
     return json({ success: true, challenge_id: id, expires_in: 300, resend_after: 60 });
   }
 
@@ -503,6 +517,7 @@ async function verificationApi(request, env, action) {
       method: "PATCH", headers: { prefer: "return=minimal" },
       body: JSON.stringify({ [timestampField]: new Date().toISOString() }),
     });
+    await recordSecurityAudit(env, { actor_user_id: access.user.id, application_id: challenge.application_id, event_type: "phone_verification_succeeded", details: { contact_role: challenge.contact_role, destination_last4: challenge.destination.slice(-4) } });
     return json({ success: true, contact_role: challenge.contact_role, phone: challenge.destination, verified_at: new Date().toISOString() });
   }
   return json({ error: "Unknown verification action." }, 404);
@@ -519,7 +534,7 @@ async function dispatchDirectorEvent(env, event) {
     if (!phone) return { skipped: true, reason: "Director phone number is not configured." };
     const idempotencyKey = clean(event.idempotency_key, 200);
     if (!idempotencyKey) return { skipped: true, reason: "Missing event idempotency key." };
-    const created = await supabaseRequest(env, "notification_outbox", {
+    const created = await supabaseRequest(env, "notification_outbox?on_conflict=idempotency_key", {
       method: "POST", headers: { prefer: "resolution=ignore-duplicates,return=representation" },
       body: JSON.stringify([{
         event_type: event.event_type, source_table: event.source_table,

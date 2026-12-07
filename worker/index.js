@@ -374,13 +374,13 @@ function kampalaTimestamp(value = new Date()) {
   }).format(new Date(value)) + " EAT";
 }
 
-async function sendTransactionalSms(env, phone, message, title = "Tidori Ministries") {
+async function sendTransactionalSms(env, phone, message, title = "Tidori Ministries", idempotencyKey = null) {
   if (!env.SMSUG_API_KEY) throw new Error("SMSUG is not configured.");
   const settings = await supabaseRequest(env, "sms_settings?select=is_enabled&limit=1");
   if (settings?.[0]?.is_enabled !== true) throw new Error("SMS sending is disabled in Tidori settings.");
   const response = await smsugRequest(env, "/sms", {
     method: "POST",
-    headers: { "Idempotency-Key": crypto.randomUUID() },
+    headers: { "Idempotency-Key": clean(idempotencyKey, 180) || crypto.randomUUID() },
     body: JSON.stringify({ title, message, contacts: [phone] }),
   });
   if (response.status !== "success" || !response.token) throw new Error(response.message || "SMSUG did not accept the message.");
@@ -625,7 +625,7 @@ async function directorNotificationsApi(request, env) {
         const rows = await supabaseRequest(env, \`notification_outbox?select=*&id=eq.\${encodeURIComponent(id)}&status=eq.failed&limit=1\`);
         const row = rows?.[0];
         if (!row) return json({ error: "No failed notification was found." }, 404);
-        const sent = await sendTransactionalSms(env, row.recipient_phone, row.message, "Tidori Director alert");
+        const sent = await sendTransactionalSms(env, row.recipient_phone, row.message, "Tidori Director alert", row.idempotency_key);
         await supabaseRequest(env, \`notification_outbox?id=eq.\${row.id}\`, {
           method: "PATCH", headers: { prefer: "return=minimal" },
           body: JSON.stringify({ status: "sent", attempts: Number(row.attempts||0)+1, provider_message_id: sent.token, sent_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }),

@@ -243,6 +243,47 @@ async function verifySupabaseSendSmsHook(rawBody, request, secret) {
   });
 }
 
+async function attachVerifiedSuperAdminPhone(request, env) {
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  const accessToken = (request.headers.get("authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  if (!accessToken) return json({ error: "Sign in again before saving your verified phone number." }, 401);
+  const authResponse = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
+  });
+  if (!authResponse.ok) return json({ error: "Your session has expired. Sign in again." }, 401);
+  const authUser = await authResponse.json();
+  const profiles = await supabaseRequest(env, `profiles?select=role&id=eq.${encodeURIComponent(authUser.id)}&limit=1`);
+  if (profiles?.[0]?.role !== "super_admin") return json({ error: "Only the Tidori Super Admin can attach this number." }, 403);
+  if (readJwtClaims(accessToken).aal !== "aal2") return json({ error: "Verify the SMS code before attaching this number.", code: "PHONE_MFA_REQUIRED" }, 403);
+
+  // The user-scoped Auth factors view proves that this session verified a phone factor.
+  const factorResponse = await fetch(`${env.SUPABASE_URL}/rest/v1/auth/factors?select=factor_type,status,phone`, {
+    headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
+  });
+  if (!factorResponse.ok) return json({ error: "Could not confirm the verified SMS factor. Please sign in again." }, 403);
+  const factors = await factorResponse.json().catch(() => []);
+  const phoneFactors = (Array.isArray(factors) ? factors : []).filter(item => item.factor_type === "phone" && item.status === "verified");
+  const hasVerifiedTotp = (Array.isArray(factors) ? factors : []).some(item => item.factor_type === "totp" && item.status === "verified");
+  if (!phoneFactors.length || hasVerifiedTotp) return json({ error: "A verified SMS phone factor is required; authenticator-app factors are not accepted." }, 403);
+  const phone = normaliseUgandanMobile(phoneFactors[0].phone);
+  if (!phone) return json({ error: "The verified phone number is not a valid Ugandan mobile number." }, 400);
+
+  const updateAuth = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(authUser.id)}`, {
+    method: "PUT",
+    headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({ phone, phone_confirm: true }),
+  });
+  const authBody = await updateAuth.json().catch(() => ({}));
+  if (!updateAuth.ok) {
+    const message = authBody.msg || authBody.message || authBody.error_description || authBody.error || "Could not attach the verified number to your login account.";
+    return json({ error: String(message).includes("already") ? "This phone number is already attached to another account. Use a different number." : message }, updateAuth.status === 422 ? 409 : 502);
+  }
+  await supabaseRequest(env, `profiles?id=eq.${encodeURIComponent(authUser.id)}`, {
+    method: "PATCH", headers: { prefer: "return=minimal" }, body: JSON.stringify({ phone }),
+  });
+  return json({ success: true, phone: `•••• ${phone.slice(-4)}", message: "Your verified mobile number has been attached to your Tidori account." });
+}
+
 async function supabaseSendSmsHook(request, env) {
   if (request.method !== "POST") return json({ error: { message: "Method not allowed." } }, 405);
   if (!env.SUPABASE_SEND_SMS_HOOK_SECRET || !env.SMSUG_API_KEY || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -2346,6 +2387,9 @@ export default {
       }
       if (url.pathname === "/api/webhooks/smsug" && ["GET", "POST"].includes(request.method)) {
         return await smsugDeliveryWebhook(request, env);
+      }
+      if (url.pathname === "/api/auth/attach-verified-phone" && request.method === "POST") {
+        return await attachVerifiedSuperAdminPhone(request, env);
       }
       if (url.pathname === "/api/auth/hooks/send-sms" && request.method === "POST") {
         return await supabaseSendSmsHook(request, env);

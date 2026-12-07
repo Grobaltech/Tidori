@@ -148,21 +148,23 @@ export default function AdminDashboard() {
       if (profileError) setError(profileError.message);
       else if (!data) setError('Your Tidori profile could not be found.');
       else if (data.role === 'super_admin') {
-        const [{ data: assurance, error: assuranceError }, { data: factors, error: factorError }] = await Promise.all([
-          supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
-          supabase.auth.mfa.listFactors(),
-        ]);
-        if (assuranceError || factorError) setError((assuranceError || factorError).message);
-        else {
-          const phoneVerified = (factors?.phone || []).some(item => item.status === 'verified');
-          const totpVerified = (factors?.totp || []).some(item => item.status === 'verified');
-          if (assurance?.currentLevel !== 'aal2' || !phoneVerified || totpVerified) {
-            setChecking(false);
-            navigate('/security/mfa', { replace: true });
-            return;
-          }
-          setProfile({ ...data, permissions: [] });
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        const token = sessionData?.session?.access_token;
+        if (sessionError || !token) {
+          navigate('/login', { replace: true });
+          return;
         }
+        const response = await fetch('/api/auth/sms-mfa/status', {
+          headers: { authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        });
+        const security = await response.json().catch(() => ({}));
+        if (!response.ok || security.verified !== true) {
+          setChecking(false);
+          navigate('/security/mfa', { replace: true });
+          return;
+        }
+        setProfile({ ...data, permissions: [] });
       }
       else if (data.role === 'admin') setProfile({ ...data, permissions: [] });
       else {

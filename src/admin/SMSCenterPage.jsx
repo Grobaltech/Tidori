@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 
 export default function SMSCenterPage({ role }) {
   const [message, setMessage] = useState('');
+  const [testPhone, setTestPhone] = useState('');
   const [overview, setOverview] = useState(null);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -41,23 +42,30 @@ export default function SMSCenterPage({ role }) {
 
   useEffect(() => { if (['admin', 'super_admin'].includes(role)) load(); }, [role, load]);
 
-  const send = async (event) => {
-    event.preventDefault();
+  const send = async (event, testOnly = false) => {
+    event?.preventDefault();
     const cleanMessage = message.trim();
     if (!cleanMessage) return;
-    if (!overview?.optedInRecipients) {
+    const cleanTestPhone = testPhone.trim();
+    if (testOnly && !cleanTestPhone) {
+      setError('Enter the Ugandan mobile number to receive the test SMS.');
+      return;
+    }
+    if (!testOnly && !overview?.optedInRecipients) {
       setError('There are no opted-in members or leaders with valid Ugandan mobile numbers.');
       return;
     }
-    const confirmed = window.confirm('Send this SMS to ' + overview.optedInRecipients + ' opted-in Tidori members and leaders? This will use your Africa\'s Talking SMS balance.');
+    const target = testOnly ? cleanTestPhone : overview.optedInRecipients + ' opted-in Tidori members and leaders';
+    const confirmed = window.confirm('Send this ' + (testOnly ? 'test SMS to ' : 'campaign to ') + target + '? This will use your Africa\'s Talking SMS balance if the account is in production.');
     if (!confirmed) return;
     setSending(true); setError(''); setNotice('');
     try {
-      const result = await request('POST', { message: cleanMessage });
-      setNotice(result.message || 'SMS campaign processed.');
-      setMessage('');
+      const result = await request('POST', { message: cleanMessage, ...(testOnly ? { testPhone: cleanTestPhone } : {}) });
+      setNotice(result.message || (testOnly ? 'Test SMS processed.' : 'SMS campaign processed.'));
+      if (testOnly) setTestPhone('');
+      else setMessage('');
       await load();
-    } catch (err) { setError(err.message || 'The SMS campaign could not be sent.'); }
+    } catch (err) { setError(err.message || 'The SMS could not be sent.'); }
     finally { setSending(false); }
   };
 
@@ -78,12 +86,20 @@ export default function SMSCenterPage({ role }) {
         <strong>Complete the Cloudflare Worker configuration.</strong>
         <p className="mt-1">Add AT_API_KEY and AT_USERNAME as Worker secrets. Set AT_ENV to sandbox while testing, then production when the Africa’s Talking account and sender ID are approved. AT_SENDER_ID is optional until registered.</p>
       </div>}
-      <form onSubmit={send} className="space-y-4 border-t border-gray-100 p-5">
+      <form onSubmit={event => send(event, false)} className="space-y-4 border-t border-gray-100 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-[#191c24]">Compose announcement</h3><span className="text-xs text-gray-400">{message.length}/1,000 characters</span></div>
         <label className="block text-sm font-semibold text-[#191c24]">Message
           <textarea className="field mt-2 min-h-36 w-full" rows="5" maxLength={1000} value={message} onChange={event => setMessage(event.target.value)} placeholder="Write a clear ministry announcement..." />
         </label>
-        <div className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">Audience is restricted to active members and leaders who have enabled SMS updates in their own profile. Only valid Ugandan mobile numbers are included. A maximum of 500 unique recipients is processed per campaign.</div>
+        <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-900">
+          <strong>Send a one-number test first</strong>
+          <p className="mt-1">Enter your own Ugandan mobile number. The test sends to this number only and does not require a member profile or SMS opt-in.</p>
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+            <input className="field min-w-0 flex-1" type="tel" inputMode="tel" value={testPhone} onChange={event => setTestPhone(event.target.value)} placeholder="07XXXXXXXX or +2567XXXXXXXX" aria-label="Test recipient phone number" />
+            <button type="button" onClick={() => send(null, true)} disabled={sending || loading || !overview?.configured || !message.trim() || !testPhone.trim()} className="rounded-lg border border-blue-300 bg-white px-4 py-2 text-sm font-semibold text-blue-900 disabled:opacity-50">{sending ? 'Sending…' : 'Send test SMS'}</button>
+          </div>
+        </div>
+        <div className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Campaign audience is restricted to active members and leaders who have enabled SMS updates. Only valid Ugandan mobile numbers are included. A maximum of 500 unique recipients is processed per campaign. Use the test button above before sending a campaign.</div>
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
         <div className="flex flex-wrap gap-2">

@@ -310,7 +310,8 @@ async function adminSmsApi(request, env) {
       const responseByPhone = new Map(providerRecipients.map(row => [normaliseUgandanMobile(row.number), row]));
       for (const [phone] of batch) {
         const result = responseByPhone.get(phone);
-        const ok = !providerError && Number(result?.statusCode) === 101;
+        // Africa's Talking returns 100 for Success and 101 for Sent; both mean the request was accepted.
+        const ok = !providerError && [100, 101].includes(Number(result?.statusCode));
         if (ok) sent += 1; else failed += 1;
         logs.push({
           sent_by: access.user.id,

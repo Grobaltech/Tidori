@@ -1,4 +1,5 @@
 import { FaUserShield, FaChartLine, FaSignOutAlt, FaSyncAlt } from 'react-icons/fa';
+import SMSSettingsPage from '../SMSSettingsPage';
 
 export default function SettingsPage({ profile, user, initials, supabaseReady, onSignOut, onRefresh, loadingData, PesapalIpnSettings, formatValue }) {
   return <div className="space-y-5">
@@ -13,6 +14,7 @@ export default function SettingsPage({ profile, user, initials, supabaseReady, o
       </div>
     </section>
     <PesapalIpnSettings role={profile?.role} />
+    <SMSSettingsPage role={profile?.role} />
     <div className="grid gap-5 lg:grid-cols-2">
       <section className="admin-card p-5">
         <div className="mb-3 flex items-center gap-2"><FaUserShield className="text-xl text-[#009cff]" /><h2 className="admin-section-title">Access and security</h2></div>

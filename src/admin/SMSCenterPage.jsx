@@ -56,7 +56,7 @@ export default function SMSCenterPage({ role }) {
       return;
     }
     const target = testOnly ? cleanTestPhone : overview.optedInRecipients + ' opted-in Tidori members and leaders';
-    const confirmed = window.confirm('Send this ' + (testOnly ? 'test SMS to ' : 'campaign to ') + target + '? This will use your Africa\'s Talking SMS balance if the account is in production.');
+    const confirmed = window.confirm('Send this ' + (testOnly ? 'test SMS to ' : 'campaign to ') + target + '? This will use your SMSUG wallet balance.');
     if (!confirmed) return;
     setSending(true); setError(''); setNotice('');
     try {
@@ -75,17 +75,17 @@ export default function SMSCenterPage({ role }) {
     <section className="admin-card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">
         <div><h2 className="admin-section-title">SMS Centre</h2><p className="admin-muted mt-1">Send important ministry announcements to members who have explicitly opted in.</p></div>
-        <span className={`admin-pill ${overview?.configured ? 'text-emerald-700' : 'text-amber-700'}`}>{loading ? 'Checking…' : overview?.configured ? 'Africa’s Talking connected' : 'Provider setup required'}</span>
+        <span className={`admin-pill ${overview?.configured ? 'text-emerald-700' : 'text-amber-700'}`}>{loading ? 'Checking…' : overview?.configured ? 'SMSUG connected' : 'Provider setup required'}</span>
       </div>
       <div className="grid gap-3 p-5 sm:grid-cols-3">
         <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Eligible recipients</p><p className="mt-1 text-2xl font-bold text-[#191c24]">{loading ? '—' : (overview?.optedInRecipients || 0).toLocaleString()}</p><p className="mt-1 text-xs text-gray-500">Active members and leaders with SMS consent</p></div>
-        <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Environment</p><p className="mt-1 text-lg font-bold capitalize text-[#191c24]">{overview?.environment || '—'}</p><p className="mt-1 text-xs text-gray-500">Sandbox tests do not deliver to real recipients</p>{overview?.supabaseProjectRef && <p className="mt-1 text-[11px] text-gray-400">Database: {overview.supabaseProjectRef}</p>}</div>
-        <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Sender ID</p><p className="mt-1 text-lg font-bold text-[#191c24]">{overview?.senderIdConfigured ? 'Configured' : 'Default sender'}</p><p className="mt-1 text-xs text-gray-500">A registered sender ID is required for branded delivery</p></div>
+        <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Environment</p><p className="mt-1 text-lg font-bold capitalize text-[#191c24]">Production (Live)</p><p className="mt-1 text-xs text-gray-500">SMSUG production wallet</p>{overview?.supabaseProjectRef && <p className="mt-1 text-[11px] text-gray-400">Database: {overview.supabaseProjectRef}</p>}</div>
+        <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">SMSUG wallet balance</p><p className="mt-1 text-lg font-bold text-[#191c24]">{overview?.balance == null ? '—' : 'UGX ' + Number(overview.balance).toLocaleString()}</p><p className="mt-1 text-xs text-gray-500">{overview?.balanceError ? 'Could not refresh balance' : 'Live provider balance'}</p></div>
       </div>
       {overview?.supabaseProjectRef && overview.supabaseProjectRef !== "yrsywklfharhkllrfdun" && !loading && <div className="mx-5 mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"><strong>Incorrect backend connection.</strong><p className="mt-1">This Worker is connected to Supabase project {overview.supabaseProjectRef}, not the Tidori Ministries project. SMS operations must use yrsywklfharhkllrfdun.</p></div>}
       {!overview?.configured && !loading && <div className="mx-5 mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
         <strong>Complete the Cloudflare Worker configuration.</strong>
-        <p className="mt-1">Add AT_API_KEY and AT_USERNAME as Worker secrets. The environment is controlled by the saved Tidori SMS configuration. AT_SENDER_ID is optional for the one-number test.</p>
+        <p className="mt-1">Add SMSUG_API_KEY as a Cloudflare Worker secret. SMSUG uses the production API and the default SMSUG sender name.</p>
       </div>}
       {!overview?.smsEnabled && !loading && <div className="mx-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">SMS sending is currently disabled. A Super Admin must enable it under Settings → SMS configuration before a test or campaign can be sent.</div>}
       <form onSubmit={event => send(event, false)} className="space-y-4 border-t border-gray-100 p-5">
@@ -101,7 +101,7 @@ export default function SMSCenterPage({ role }) {
             <button type="button" onClick={() => send(null, true)} disabled={sending || loading || !overview?.configured || !overview?.smsEnabled || !message.trim() || !testPhone.trim()} className="rounded-lg border border-blue-300 bg-white px-4 py-2 text-sm font-semibold text-blue-900 disabled:opacity-50">{sending ? 'Sending…' : 'Send test SMS'}</button>
           </div>
         </div>
-        <div className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Campaign audience is restricted to active members and leaders who have enabled SMS updates. Only valid Ugandan mobile numbers are included. A maximum of 500 unique recipients is processed per campaign. Use the test button above before sending a campaign.</div>
+        <div className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Campaign audience is restricted to active members and leaders who have enabled SMS updates. Only valid Ugandan mobile numbers are included. A maximum of 500 unique recipients is processed per campaign. SMSUG acceptance is not the same as handset delivery; final statuses are refreshed from delivery reports. Use the test button above before sending a campaign.</div>
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
         <div className="flex flex-wrap gap-2">
@@ -116,7 +116,7 @@ export default function SMSCenterPage({ role }) {
       {loading ? <p className="p-5 text-sm text-gray-500">Loading SMS history…</p> : !history.length ? <p className="p-5 text-sm text-gray-500">No SMS messages have been sent yet.</p> :
         <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm">
           <thead className="bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Recipient</th><th className="px-4 py-3">Message</th><th className="px-4 py-3">Provider status</th><th className="px-4 py-3">Status</th></tr></thead>
-          <tbody>{history.map(row => <tr key={row.id} className="border-t border-gray-100 align-top"><td className="whitespace-nowrap px-4 py-3 text-gray-500">{new Date(row.created_at).toLocaleString()}</td><td className="px-4 py-3 font-medium">{row.recipient_phone}</td><td className="max-w-sm px-4 py-3"><p className="line-clamp-3">{row.message}</p>{row.error_message && <p className="mt-1 text-xs text-red-600">{row.error_message}</p>}</td><td className="px-4 py-3 text-gray-500">{row.provider_status || '—'}</td><td className="px-4 py-3"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${row.status === 'sent' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>{row.status}</span></td></tr>)}</tbody>
+          <tbody>{history.map(row => <tr key={row.id} className="border-t border-gray-100 align-top"><td className="whitespace-nowrap px-4 py-3 text-gray-500">{new Date(row.created_at).toLocaleString()}</td><td className="px-4 py-3 font-medium">{row.recipient_phone}</td><td className="max-w-sm px-4 py-3"><p className="line-clamp-3">{row.message}</p>{row.error_message && <p className="mt-1 text-xs text-red-600">{row.error_message}</p>}</td><td className="px-4 py-3 text-gray-500">{row.provider_status || '—'}</td><td className="px-4 py-3"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${row.provider_status === 'delivered' ? 'bg-emerald-50 text-emerald-700' : ['failed','cancelled','rejected'].includes(String(row.provider_status || '').toLowerCase()) ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>{row.provider_status || row.status}</span></td></tr>)}</tbody>
         </table></div>}
     </section>
   </div>;

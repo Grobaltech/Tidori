@@ -104,7 +104,8 @@ export default function MfaSecurityPage() {
       const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
       if (listError) throw listError;
       for (const factor of (factors?.totp || [])) {
-        await supabase.auth.mfa.unenroll({ factorId: factor.id });
+        const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId: factor.id });
+        if (unenrollError) throw new Error(`SMS verification succeeded, but the old authenticator-app factor could not be removed: ${unenrollError.message}`);
       }
       const { data: finalAssurance, error: finalError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (finalError) throw finalError;

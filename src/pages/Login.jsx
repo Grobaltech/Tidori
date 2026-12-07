@@ -53,6 +53,11 @@ export default function Login() {
       } else {
         const { data: authData, error: authError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (authError) throw authError;
+        // Record acceptance for users who arrived through a Super Admin invitation.
+        fetch('/api/invitations/accept', {
+          method: 'POST',
+          headers: { authorization: 'Bearer ' + authData.session?.access_token },
+        }).catch(() => {});
 
         // Route by the role stored on this user's existing Tidori profile.
         // Ordinary members and leaders enter the members-only Tidori Connect area.

@@ -197,7 +197,7 @@ function normaliseUgandanMobile(value) {
 
 function normaliseTidoriMfaPhone(value) {
   const raw = String(value || "").trim();
-  if (!raw || !/^\\+?[0-9\\s().-]+$/.test(raw)) return null;
+  if (!raw || !/^\+?[0-9\s().-]+$/.test(raw)) return null;
   return normaliseUgandanMobile(raw);
 }
 

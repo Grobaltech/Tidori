@@ -26,6 +26,7 @@ import Meeting from './pages/Meeting';
 import Community from './pages/Community';
 import Notifications from './pages/Notifications';
 import Bursaries from './pages/Bursaries';
+import MfaSecurityPage from './pages/MfaSecurityPage';
 
 const pageSeo = {
   '/': ['Tidori Ministries | Faith, Hope & Service', 'Tidori Ministries brings people together through faith, compassionate service, community development and opportunities to make a difference.'],
@@ -47,7 +48,7 @@ function RouteSeo() {
   const { data: cmsSite } = useAsync(getSiteContent);
   const seoDefaults = cmsSite?.seo || {};
   if (/^\/blog\/[^/]+\/?$/.test(pathname)) return null;
-  const privateRoute = /^\/(admin|login|register|profile|members|notifications|meeting)(\/|$)/.test(pathname)
+  const privateRoute = /^\/(admin|login|register|profile|members|notifications|meeting|security)(\/|$)/.test(pathname)
     || pathname === '/appointments/book';
   const sectionMatch = pathname.match(/^\/about\/([^/]+)\/?$/);
   const [routeTitle, routeDescription] = sectionMatch
@@ -66,6 +67,7 @@ export default function App() {
     <MobileAppBridge />
     <RouteSeo />
     <Routes>
+      <Route path="/security/mfa" element={<MfaSecurityPage />} />
       <Route path="/admin/*" element={<AdminDashboard />} />
       <Route element={<Layout />}>
         <Route path="/" element={<Home />} />

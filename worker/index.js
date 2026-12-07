@@ -114,7 +114,7 @@ async function isTidoriSuperAdminSessionVerified(env, userId, sessionId) {
 
 async function requireSuperAdmin(request, env) {
   const authorization = request.headers.get("authorization") || "";
-  const accessToken = authorization.match(/^Bearer\\s+(.+)$/i)?.[1];
+  const accessToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
   if (!accessToken) return { error: json({ error: "Sign in as the Tidori super administrator." }, 401) };
 
   const authResponse = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
@@ -197,7 +197,7 @@ function normaliseUgandanMobile(value) {
 
 async function requireSmsAdmin(request, env) {
   const authorization = request.headers.get("authorization") || "";
-  const accessToken = authorization.match(/^Bearer\\s+(.+)$/i)?.[1];
+  const accessToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
   if (!accessToken) return { error: json({ error: "Sign in as a Tidori administrator." }, 401) };
   const authResponse = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
     headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
@@ -244,7 +244,7 @@ async function verifySupabaseSendSmsHook(rawBody, request, secret) {
 }
 
 async function getTidoriSuperAdminSmsContext(request, env) {
-  const accessToken = (request.headers.get("authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  const accessToken = (request.headers.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1];
   if (!accessToken) return { error: json({ error: "Sign in again to continue." }, 401) };
   const authResponse = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
     headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
@@ -262,7 +262,7 @@ async function getTidoriSuperAdminSmsContext(request, env) {
 }
 
 function maskTidoriPhone(phone) {
-  const digits = String(phone || "").replace(/\\D/g, "");
+  const digits = String(phone || "").replace(/\D/g, "");
   return digits.length >= 4 ? `•••• ${digits.slice(-4)}` : "";
 }
 

@@ -80,12 +80,13 @@ export default function SMSCenterPage({ role }) {
       </div>
       <div className="grid gap-3 p-5 sm:grid-cols-3">
         <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Eligible recipients</p><p className="mt-1 text-2xl font-bold text-[#191c24]">{loading ? '—' : (overview?.optedInRecipients || 0).toLocaleString()}</p><p className="mt-1 text-xs text-gray-500">Active members and leaders with SMS consent</p></div>
-        <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Environment</p><p className="mt-1 text-lg font-bold capitalize text-[#191c24]">{overview?.environment || '—'}</p><p className="mt-1 text-xs text-gray-500">Sandbox tests do not deliver to real recipients</p></div>
+        <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Environment</p><p className="mt-1 text-lg font-bold capitalize text-[#191c24]">{overview?.environment || '—'}</p><p className="mt-1 text-xs text-gray-500">Sandbox tests do not deliver to real recipients</p>{overview?.supabaseProjectRef && <p className="mt-1 text-[11px] text-gray-400">Database: {overview.supabaseProjectRef}</p>}</div>
         <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Sender ID</p><p className="mt-1 text-lg font-bold text-[#191c24]">{overview?.senderIdConfigured ? 'Configured' : 'Default sender'}</p><p className="mt-1 text-xs text-gray-500">A registered sender ID is required for branded delivery</p></div>
       </div>
+      {overview?.supabaseProjectRef && overview.supabaseProjectRef !== "yrsywklfharhkllrfdun" && !loading && <div className="mx-5 mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"><strong>Incorrect backend connection.</strong><p className="mt-1">This Worker is connected to Supabase project {overview.supabaseProjectRef}, not the Tidori Ministries project. SMS operations must use yrsywklfharhkllrfdun.</p></div>}
       {!overview?.configured && !loading && <div className="mx-5 mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
         <strong>Complete the Cloudflare Worker configuration.</strong>
-        <p className="mt-1">Add AT_API_KEY and AT_USERNAME as Worker secrets. The environment is controlled by the existing Cloudflare AT_ENV setting. This project is configured for Production; AT_SENDER_ID is optional for the current test.</p>
+        <p className="mt-1">Add AT_API_KEY and AT_USERNAME as Worker secrets. The environment is controlled by the saved Tidori SMS configuration. AT_SENDER_ID is optional for the one-number test.</p>
       </div>}
       {!overview?.smsEnabled && !loading && <div className="mx-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">SMS sending is currently disabled. A Super Admin must enable it under Settings → SMS configuration before a test or campaign can be sent.</div>}
       <form onSubmit={event => send(event, false)} className="space-y-4 border-t border-gray-100 p-5">

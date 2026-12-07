@@ -194,7 +194,7 @@ async function adminSmsSettings(request, env) {
     if (request.method === "GET") {
       const rows = await supabaseRequest(env, "sms_settings?select=is_enabled,test_phone,environment,updated_at&limit=1");
       const row = rows?.[0] || {};
-      return json({ isEnabled: row.is_enabled === true, testPhone: row.test_phone || "+25673111740", environment: row.environment || "production", configured: Boolean(env.AT_API_KEY && env.AT_USERNAME), senderIdConfigured: Boolean(env.AT_SENDER_ID), updatedAt: row.updated_at || null });
+      return json({ isEnabled: row.is_enabled === true, testPhone: row.test_phone || "+25673111740", environment: row.environment || "production", supabaseProjectRef: new URL(env.SUPABASE_URL).hostname.split(".")[0], configured: Boolean(env.AT_API_KEY && env.AT_USERNAME), senderIdConfigured: Boolean(env.AT_SENDER_ID), updatedAt: row.updated_at || null });
     }
     if (request.method !== "PATCH") return json({ error: "Method not allowed." }, 405);
     const input = await request.json().catch(() => null);
@@ -227,6 +227,7 @@ async function adminSmsApi(request, env) {
       return json({
         configured: Boolean(env.AT_API_KEY && env.AT_USERNAME),
         environment: settings?.[0]?.environment || "production",
+        supabaseProjectRef: new URL(env.SUPABASE_URL).hostname.split(".")[0],
         senderIdConfigured: Boolean(env.AT_SENDER_ID),
         smsEnabled: smsSettings.is_enabled === true,
         testPhone: smsSettings.test_phone || "+25673111740",

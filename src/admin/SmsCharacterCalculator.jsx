@@ -24,7 +24,7 @@ export default function SmsCharacterCalculator({ message = '', recipientCount = 
   const result = useMemo(() => analyseSms(message), [message]);
   const recipients = Number(recipientCount) || 0;
   const totalSegments = result.segments * recipients;
-  const rates = Object.values(ratesPerSms).map(Number).filter(value => Number.isFinite(value) && value >= 0);
+  const rates = Object.values(ratesPerSms).filter(value => value !== null && value !== undefined && value !== '').map(Number).filter(value => Number.isFinite(value) && value >= 0);
   const minRate = rates.length ? Math.min(...rates) : null;
   const maxRate = rates.length ? Math.max(...rates) : null;
   const money = value => currency + ' ' + Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });

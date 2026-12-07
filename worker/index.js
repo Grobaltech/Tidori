@@ -113,7 +113,7 @@ async function requireSuperAdmin(request, env) {
   if (profiles?.[0]?.role !== "super_admin") return { error: json({ error: "Only the Tidori super administrator can manage this setting." }, 403) };
   const claims = readJwtClaims(accessToken);
   if (claims.aal !== "aal2") return { error: json({ error: "Complete SMS two-factor authentication before using Super Admin controls.", code: "PHONE_MFA_REQUIRED" }, 403) };
-  const factorResponse = await fetch(`${env.SUPABASE_URL}/auth/v1/factors`, {
+  const factorResponse = await fetch(`${env.SUPABASE_URL}/rest/v1/auth/factors`, {
     headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
   });
   if (!factorResponse.ok) return { error: json({ error: "Could not verify your SMS security factor. Sign in again.", code: "PHONE_MFA_REQUIRED" }, 403) };
@@ -204,7 +204,7 @@ async function requireSmsAdmin(request, env) {
   if (profiles?.[0]?.role === "super_admin") {
     const claims = readJwtClaims(accessToken);
     if (claims.aal !== "aal2") return { error: json({ error: "Complete SMS two-factor authentication before using Super Admin SMS controls.", code: "PHONE_MFA_REQUIRED" }, 403) };
-    const factorResponse = await fetch(`${env.SUPABASE_URL}/auth/v1/factors`, {
+    const factorResponse = await fetch(`${env.SUPABASE_URL}/rest/v1/auth/factors`, {
       headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${accessToken}` },
     });
     if (!factorResponse.ok) return { error: json({ error: "Could not verify your SMS security factor.", code: "PHONE_MFA_REQUIRED" }, 403) };

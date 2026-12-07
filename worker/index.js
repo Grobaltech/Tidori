@@ -194,18 +194,16 @@ async function adminSmsSettings(request, env) {
     if (request.method === "GET") {
       const rows = await supabaseRequest(env, "sms_settings?select=is_enabled,test_phone,environment,updated_at&limit=1");
       const row = rows?.[0] || {};
-      return json({ isEnabled: row.is_enabled === true, testPhone: row.test_phone || "+25673111740", environment: row.environment || "production", supabaseProjectRef: new URL(env.SUPABASE_URL).hostname.split(".")[0], configured: Boolean(env.AT_API_KEY && env.AT_USERNAME), senderIdConfigured: Boolean(env.AT_SENDER_ID), updatedAt: row.updated_at || null });
+      return json({ isEnabled: row.is_enabled === true, environment: row.environment || "production", supabaseProjectRef: new URL(env.SUPABASE_URL).hostname.split(".")[0], configured: Boolean(env.AT_API_KEY && env.AT_USERNAME), senderIdConfigured: Boolean(env.AT_SENDER_ID), updatedAt: row.updated_at || null });
     }
     if (request.method !== "PATCH") return json({ error: "Method not allowed." }, 405);
     const input = await request.json().catch(() => null);
     if (!input || typeof input !== "object") return json({ error: "Invalid settings." }, 400);
-    const phone = normaliseUgandanMobile(input.testPhone);
-    if (!phone) return json({ error: "Enter a valid Ugandan test number, such as 07XXXXXXXX or +2567XXXXXXXX." }, 400);
     const environment = String(input.environment || "production").toLowerCase();
     if (!["production", "sandbox"].includes(environment)) return json({ error: "Choose Production (Live) or Sandbox." }, 400);
-    const update = { id: 1, is_enabled: input.isEnabled === true, test_phone: phone, environment, updated_by: access.user.id, updated_at: new Date().toISOString() };
+    const update = { id: 1, is_enabled: input.isEnabled === true, environment, updated_by: access.user.id, updated_at: new Date().toISOString() };
     await supabaseRequest(env, "sms_settings?on_conflict=id", { method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(update) });
-    return json({ success: true, isEnabled: update.is_enabled, testPhone: update.test_phone, environment: update.environment, message: "SMS settings saved." });
+    return json({ success: true, isEnabled: update.is_enabled, environment: update.environment, message: "SMS settings saved." });
   } catch (error) { return json({ error: error.message || "Could not update SMS settings." }, 502); }
 }
 
@@ -230,7 +228,6 @@ async function adminSmsApi(request, env) {
         supabaseProjectRef: new URL(env.SUPABASE_URL).hostname.split(".")[0],
         senderIdConfigured: Boolean(env.AT_SENDER_ID),
         smsEnabled: smsSettings.is_enabled === true,
-        testPhone: smsSettings.test_phone || "+25673111740",
         optedInRecipients: validRecipients.length,
         history: history || [],
       });

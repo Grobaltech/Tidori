@@ -379,6 +379,20 @@ async function adminSmsApi(request, env) {
   if (access.error) return access.error;
 
   if (request.method === "GET") {
+    if (new URL(request.url).searchParams.get("view") === "balance") {
+      if (!env.SMSUG_API_KEY) return json({ error: "SMSUG API access is not configured." }, 503);
+      try {
+        const wallet = await smsugRequest(env, "/balance");
+        return json({
+          balance: wallet.balance ?? null,
+          balanceCurrency: wallet.currency || "UGX",
+          ratesPerSms: wallet.rates_per_sms || {},
+          balanceUpdatedAt: new Date().toISOString(),
+        });
+      } catch (error) {
+        return json({ error: error.message || "Could not refresh SMSUG wallet balance." }, 502);
+      }
+    }
     try {
       const [recipients, historyRows, settings] = await Promise.all([
         supabaseRequest(env, "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000"),
@@ -387,11 +401,17 @@ async function adminSmsApi(request, env) {
       ]);
       const history = await refreshSmsugHistory(env, historyRows || []);
       let balance = null;
+      let balanceCurrency = "UGX";
+      let ratesPerSms = {};
+      let balanceUpdatedAt = null;
       let balanceError = null;
       if (env.SMSUG_API_KEY) {
         try {
           const wallet = await smsugRequest(env, "/balance");
           balance = wallet.balance ?? null;
+          balanceCurrency = wallet.currency || "UGX";
+          ratesPerSms = wallet.rates_per_sms || {};
+          balanceUpdatedAt = new Date().toISOString();
         } catch (error) {
           balanceError = error.message;
         }
@@ -404,7 +424,9 @@ async function adminSmsApi(request, env) {
         senderId: "SMSUG",
         senderIdConfigured: true,
         balance,
-        balanceCurrency: "UGX",
+        balanceCurrency,
+        ratesPerSms,
+        balanceUpdatedAt,
         balanceError,
         supabaseProjectRef: new URL(env.SUPABASE_URL).hostname.split(".")[0],
         smsEnabled: settings?.[0]?.is_enabled === true,

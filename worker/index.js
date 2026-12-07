@@ -406,7 +406,7 @@ async function verificationApi(request, env, action) {
       return json({ error: "This bursary application is not available for phone verification." }, 404);
     }
     const recent = await supabaseRequest(env,
-      \`verification_challenges?select=id&purpose=eq.phone_verification&destination=eq.\${encodeURIComponent(phone)}&created_at=gt.\${encodeURIComponent(new Date(Date.now()-60000).toISOString())}&consumed_at=is.null&limit=1\`);
+      \`verification_challenges?select=id&purpose=eq.phone_verification&destination=eq.\${encodeURIComponent(phone)}&created_at=gt.\${encodeURIComponent(new Date(Date.now()-60000).toISOString())}&limit=1\`);
     if (recent?.length) return json({ error: "Please wait 60 seconds before requesting another code." }, 429);
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
     const id = crypto.randomUUID();
@@ -461,14 +461,22 @@ async function verificationApi(request, env, action) {
         body: JSON.stringify({ consumed_at: new Date().toISOString() }),
       });
     if (!consumed?.length) return json({ error: "This code has already been used. Request a new one." }, 409);
-    await supabaseRequest(env, "verified_contacts", {
-      method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" },
-      body: JSON.stringify([{
-        user_id: access.user.id, application_id: challenge.application_id,
-        contact_role: challenge.contact_role, phone_e164: challenge.destination,
-        challenge_id: challenge.id, verified_at: new Date().toISOString(),
-      }]),
-    });
+    const existingContact = await supabaseRequest(env,
+      `verified_contacts?select=id&application_id=eq.${encodeURIComponent(challenge.application_id)}&contact_role=eq.${challenge.contact_role}&phone_e164=eq.${encodeURIComponent(challenge.destination)}&limit=1`);
+    const contactRecord = {
+      user_id: access.user.id, application_id: challenge.application_id,
+      contact_role: challenge.contact_role, phone_e164: challenge.destination,
+      challenge_id: challenge.id, verified_at: new Date().toISOString(),
+    };
+    if (existingContact?.[0]?.id) {
+      await supabaseRequest(env, `verified_contacts?id=eq.${existingContact[0].id}`, {
+        method: "PATCH", headers: { prefer: "return=minimal" }, body: JSON.stringify(contactRecord),
+      });
+    } else {
+      await supabaseRequest(env, "verified_contacts", {
+        method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify([contactRecord]),
+      });
+    }
     const timestampField = ({
       applicant: "applicant_phone_verified_at",
       parent_1: "parent1_phone_verified_at",
@@ -510,7 +518,7 @@ async function dispatchDirectorEvent(env, event) {
       await sendTransactionalSms(env, phone, row.message, "Tidori Director alert");
       await supabaseRequest(env, \`notification_outbox?id=eq.\${row.id}\`, {
         method: "PATCH", headers: { prefer: "return=minimal" },
-        body: JSON.stringify({ status: "sent", attempts: 1, sent_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
+        body: JSON.stringify({ status: "sent", attempts: 1, provider_message_id: null, sent_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
       });
       return { sent: true };
     } catch (error) {

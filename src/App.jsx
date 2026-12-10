@@ -29,18 +29,18 @@ import Bursaries from './pages/Bursaries';
 import MfaSecurityPage from './pages/MfaSecurityPage';
 
 const pageSeo = {
-  '/': ['Tidori Ministries | Faith, Hope & Service', 'Tidori Ministries brings people together through faith, compassionate service, community development and opportunities to make a difference.'],
-  '/about': ['About Tidori Ministries | Our Mission & Vision', 'Learn about Tidori Ministries, our Christian mission, vision, values and commitment to serving communities.'],
-  '/outreach': ['Community Outreach | Tidori Ministries', 'Discover Tidori Ministries outreach initiatives and our work supporting individuals, families and communities.'],
-  '/events': ['Church Events & Gatherings | Tidori Ministries', 'Explore upcoming Tidori Ministries gatherings, church events and opportunities to connect with our community.'],
-  '/blog': ['Blog & News | Tidori Ministries', 'Read devotionals, ministry updates, community stories and news from Tidori Ministries.'],
-  '/ministries': ['Our Ministries | Tidori Ministries', 'Explore the ministries of Tidori Ministries and find ways to grow in faith, serve and connect.'],
-  '/team': ['Our Team | Tidori Ministries', 'Meet the people serving through Tidori Ministries and supporting our mission and community work.'],
-  '/give': ['Give & Support Our Work | Tidori Ministries', 'Support the work of Tidori Ministries and help strengthen faith, compassion and community development.'],
-  '/bursaries': ['Bursaries & Education Support | Tidori Ministries', 'Learn about Tidori Ministries bursary opportunities and education support initiatives.'],
-  '/volunteer': ['Volunteer With Us | Tidori Ministries', 'Offer your time and skills to support the mission and community initiatives of Tidori Ministries.'],
-  '/contact': ['Contact Tidori Ministries', 'Get in touch with Tidori Ministries for enquiries, prayer, partnerships and ways to get involved.'],
-  '/appointments': ['Appointments | Tidori Ministries', 'Connect with Tidori Ministries through an appointment request.'],
+  '/': ['Tidori Ministries | Christian Ministry & Community Development in Uganda', 'Tidori Ministries (U) Limited is a Christian organisation in Uganda advancing the Gospel of Jesus Christ through spiritual growth, compassionate service and community development.'],
+  '/about': ['About Tidori Ministries | Our Mission & Vision in Uganda', 'Discover the Christian mission, vision, values and community service work of Tidori Ministries (U) Limited in Uganda.'],
+  '/outreach': ['Community Outreach in Uganda | Tidori Ministries', 'Explore Tidori Ministries community outreach, charitable service and initiatives supporting individuals, families and communities in Uganda.'],
+  '/events': ['Church Events & Christian Gatherings | Tidori Ministries', 'Find church events, Christian gatherings and opportunities to connect with the Tidori Ministries community in Uganda.'],
+  '/blog': ['Christian Articles, Devotionals & Ministry News | Tidori', 'Read Christian devotionals, ministry news, faith resources and community stories from Tidori Ministries in Uganda.'],
+  '/ministries': ['Christian Ministries & Services | Tidori Ministries Uganda', 'Explore the Christian ministries and services of Tidori Ministries and discover ways to grow in faith, serve and connect.'],
+  '/team': ['Our Leadership & Ministry Team | Tidori Ministries', 'Meet the leadership and ministry team serving through Tidori Ministries and supporting our Christian mission in Uganda.'],
+  '/give': ['Donate & Support Community Work | Tidori Ministries', 'Support Tidori Ministries through giving and help advance Christian ministry, compassionate service and community development in Uganda.'],
+  '/bursaries': ['Bursary Applications & Education Support | Tidori Ministries', 'Learn about Tidori Ministries bursary applications and education support initiatives for eligible learners in Uganda.'],
+  '/volunteer': ['Volunteer Opportunities | Serve with Tidori Ministries Uganda', 'Discover volunteer opportunities and offer your time and skills to support Tidori Ministries and community initiatives in Uganda.'],
+  '/contact': ['Contact Tidori Ministries | Uganda', 'Contact Tidori Ministries in Uganda for enquiries, prayer, partnerships, appointments and opportunities to get involved.'],
+  '/appointments': ['Request an Appointment | Tidori Ministries Uganda', 'Request an appointment with Tidori Ministries for pastoral support, ministry guidance and other enquiries.'],
 };
 
 function RouteSeo() {

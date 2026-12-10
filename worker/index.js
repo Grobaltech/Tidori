@@ -604,9 +604,15 @@ async function sendTransactionalSms(env, phone, message, title = "Tidori Ministr
   if (!env.SMSUG_API_KEY) throw new Error("SMSUG is not configured.");
   const settings = await supabaseRequest(env, "sms_settings?select=is_enabled&limit=1");
   if (settings?.[0]?.is_enabled !== true) throw new Error("SMS sending is disabled in Tidori settings.");
+  // SMSUG accepts idempotency keys of at most 64 URL-safe characters.
+  // Hash the full internal event key so payment retries remain deterministic
+  // without exceeding the provider's limit or leaking transaction identifiers.
+  const providerIdempotencyKey = idempotencyKey
+    ? `tidori_${(await sha256Hex(String(idempotencyKey))).slice(0, 56)}`
+    : crypto.randomUUID();
   const response = await smsugRequest(env, "/sms", {
     method: "POST",
-    headers: { "Idempotency-Key": clean(idempotencyKey, 180) || crypto.randomUUID() },
+    headers: { "Idempotency-Key": providerIdempotencyKey },
     body: JSON.stringify({ title, message, contacts: [phone] }),
   });
   if (response.status !== "success" || !response.token) throw new Error(response.message || "SMSUG did not accept the message.");
@@ -792,13 +798,20 @@ async function dispatchDirectorEvent(env, event) {
         status: "pending",
       }]),
     });
-    const row = created?.[0];
-    if (!row) return { duplicate: true };
+    let row = created?.[0];
+    if (!row) {
+      // A previous callback may have created the outbox row but failed delivery.
+      // Reuse that failed row so a verified payment retry can recover it.
+      const existing = await supabaseRequest(env,
+        `notification_outbox?select=*&idempotency_key=eq.${encodeURIComponent(idempotencyKey)}&limit=1`);
+      row = existing?.[0];
+      if (!row || row.status !== "failed") return { duplicate: true, status: row?.status || null };
+    }
     try {
       const smsResult = await sendTransactionalSms(env, phone, row.message, "Tidori Director alert", row.idempotency_key);
       await supabaseRequest(env, `notification_outbox?id=eq.${row.id}`, {
         method: "PATCH", headers: { prefer: "return=minimal" },
-        body: JSON.stringify({ status: "sent", attempts: 1, provider_message_id: smsResult.token || null, sent_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
+        body: JSON.stringify({ status: "sent", attempts: Number(row.attempts || 0) + 1, provider_message_id: smsResult.token || null, sent_at: new Date().toISOString(), updated_at: new Date().toISOString(), last_error: null }),
       });
       return { sent: true, recipient_user_id: director.id };
     } catch (error) {
@@ -1828,7 +1841,7 @@ async function verifyPayment(env, trackingId, merchantReference) {
           : null,
       }),
     });
-    if (amountMatches && updated?.length && ["paid","failed","reversed"].includes(paymentStatus)) {
+    if (amountMatches && ["paid","failed","reversed"].includes(paymentStatus)) {
       const eventType = paymentStatus === "paid" ? "payment_succeeded" : paymentStatus === "failed" ? "payment_failed" : "payment_reversed";
       await dispatchDirectorEvent(env, {
         event_type: eventType, source_table: "bursary_applications", source_id: application.id,
@@ -1876,7 +1889,7 @@ async function verifyPayment(env, trackingId, merchantReference) {
           ...(data.confirmation_code ? { payment_reference: clean(data.confirmation_code, 120) } : {}),
         }) }
     );
-    if (amountMatches && updated?.length && ["paid","failed","reversed"].includes(paymentStatus)) {
+    if (amountMatches && ["paid","failed","reversed"].includes(paymentStatus)) {
       const eventType = paymentStatus === "paid" ? "payment_succeeded" : paymentStatus === "failed" ? "payment_failed" : "payment_reversed";
       await dispatchDirectorEvent(env, {
         event_type: eventType, source_table: "appointments", source_id: appointment.id,
@@ -1939,7 +1952,7 @@ async function verifyPayment(env, trackingId, merchantReference) {
     }
   );
   // Notify only after the provider reference and collected amount are verified.
-  if (amountMatches && updated?.length && ["paid","failed","reversed"].includes(paymentStatus)) {
+  if (amountMatches && ["paid","failed","reversed"].includes(paymentStatus)) {
     const eventType = paymentStatus === "paid" ? "payment_succeeded" : paymentStatus === "failed" ? "payment_failed" : "payment_reversed";
     await dispatchDirectorEvent(env, {
       event_type: eventType, source_table: "donation_pledges", source_id: donation.id,
@@ -1952,7 +1965,7 @@ async function verifyPayment(env, trackingId, merchantReference) {
       amount: data.amount, currency: data.currency, reference: data.confirmation_code || merchantReference,
       idempotencyKey: `payer_payment_confirmed:donation_pledges:${donation.id}:${trackingId}`,
     });
-    if (paymentStatus === "paid") await sendPushToAdmins(env, 'Successful Tidori payment', `${data.currency} ${Number(data.amount).toLocaleString()} donation received and verified.`, '/admin');
+    if (paymentStatus === "paid" && updated?.length) await sendPushToAdmins(env, 'Successful Tidori payment', `${data.currency} ${Number(data.amount).toLocaleString()} donation received and verified.`, '/admin');
   }
   return { paymentStatus: amountMatches ? paymentStatus : "pending", pesapalStatus: paymentStatus,
     amount: data.amount, currency: data.currency, paymentMethod: data.payment_method,

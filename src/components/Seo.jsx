@@ -37,7 +37,7 @@ export default function Seo({
 }) {
   useEffect(() => {
     const canonicalUrl = new URL(path || window.location.pathname, ORIGIN).toString();
-    const cleanTitle = String(title || 'Tidori Ministries').replace(/\\s+/g, ' ').trim().slice(0, 70);
+    const cleanTitle = String(title || 'Tidori Ministries').replace(/\s+/g, ' ').trim().slice(0, 70);
     const cleanDescription = String(description || DEFAULT_DESCRIPTION).replace(/\\s+/g, ' ').trim().slice(0, 300);
     let resolvedImage = DEFAULT_IMAGE;
     try { resolvedImage = new URL(image || DEFAULT_IMAGE, ORIGIN).toString(); } catch { /* retain the safe default image */ }

@@ -5,6 +5,7 @@ import SmsCharacterCalculator from './SmsCharacterCalculator';
 export default function SMSCenterPage({ role }) {
   const [message, setMessage] = useState('');
   const [testPhone, setTestPhone] = useState('');
+  const [membershipPosition, setMembershipPosition] = useState('all');
   const [overview, setOverview] = useState(null);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -57,6 +58,10 @@ export default function SMSCenterPage({ role }) {
 
   useEffect(() => { if (['admin', 'super_admin'].includes(role)) load(); }, [role, load]);
 
+  const selectedRecipientCount = membershipPosition === 'all'
+    ? (overview?.optedInRecipients || 0)
+    : (overview?.membershipPositionCounts?.[membershipPosition] || 0);
+
   const send = async (event, testOnly = false) => {
     event?.preventDefault();
     const cleanMessage = message.trim();
@@ -66,16 +71,16 @@ export default function SMSCenterPage({ role }) {
       setError('Enter the Ugandan mobile number to receive the test SMS.');
       return;
     }
-    if (!testOnly && !overview?.optedInRecipients) {
+    if (!testOnly && !selectedRecipientCount) {
       setError('There are no opted-in members or leaders with valid Ugandan mobile numbers.');
       return;
     }
-    const target = testOnly ? cleanTestPhone : overview.optedInRecipients + ' opted-in Tidori members and leaders';
+    const target = testOnly ? cleanTestPhone : selectedRecipientCount + ' opted-in ' + (membershipPosition === 'all' ? 'Tidori members and leaders' : membershipPosition + ' members');
     const confirmed = window.confirm('Send this ' + (testOnly ? 'test SMS to ' : 'campaign to ') + target + '? This will use your SMSUG wallet balance.');
     if (!confirmed) return;
     setSending(true); setError(''); setNotice('');
     try {
-      const result = await request('POST', { message: cleanMessage, ...(testOnly ? { testPhone: cleanTestPhone } : {}) });
+      const result = await request('POST', { message: cleanMessage, ...(testOnly ? { testPhone: cleanTestPhone } : { membershipPosition }) });
       setNotice(result.message || (testOnly ? 'Test SMS processed.' : 'SMS campaign processed.'));
       if (testOnly) setTestPhone('');
       else setMessage('');
@@ -93,7 +98,7 @@ export default function SMSCenterPage({ role }) {
         <span className={`admin-pill ${overview?.configured ? 'text-emerald-700' : 'text-amber-700'}`}>{loading ? 'Checking…' : overview?.configured ? 'SMSUG connected' : 'Provider setup required'}</span>
       </div>
       <div className="grid gap-3 p-5 sm:grid-cols-3">
-        <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Eligible recipients</p><p className="mt-1 text-2xl font-bold text-[#191c24]">{loading ? '—' : (overview?.optedInRecipients || 0).toLocaleString()}</p><p className="mt-1 text-xs text-gray-500">Active members and leaders with SMS consent</p></div>
+        <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Eligible recipients</p><p className="mt-1 text-2xl font-bold text-[#191c24]">{loading ? '—' : selectedRecipientCount.toLocaleString()}</p><p className="mt-1 text-xs text-gray-500">Active members and leaders with SMS consent</p></div>
         <div className="rounded-xl bg-gray-50 p-4"><p className="text-xs text-gray-500">Environment</p><p className="mt-1 text-lg font-bold capitalize text-[#191c24]">Production (Live)</p><p className="mt-1 text-xs text-gray-500">SMSUG production wallet</p>{overview?.supabaseProjectRef && <p className="mt-1 text-[11px] text-gray-400">Database: {overview.supabaseProjectRef}</p>}</div>
         <div className="rounded-xl bg-gray-50 p-4">
           <div className="flex items-center justify-between gap-2"><p className="text-xs text-gray-500">SMSUG wallet balance</p><button type="button" onClick={refreshBalance} disabled={refreshingBalance || loading || !overview?.configured} className="text-xs font-semibold text-[#008bd8] disabled:opacity-50">{refreshingBalance ? 'Refreshing…' : 'Refresh balance'}</button></div>
@@ -112,7 +117,14 @@ export default function SMSCenterPage({ role }) {
       {!overview?.smsEnabled && !loading && <div className="mx-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">SMS sending is currently disabled. A Super Admin must enable it under Settings → SMS configuration before a test or campaign can be sent.</div>}
       <form onSubmit={event => send(event, false)} className="space-y-4 border-t border-gray-100 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-[#191c24]">Compose announcement</h3><span className="text-xs text-gray-400">{message.length}/1,000 characters</span></div>
-        <SmsCharacterCalculator message={message} recipientCount={overview?.optedInRecipients || 0} ratesPerSms={overview?.ratesPerSms || {}} currency={overview?.balanceCurrency || 'UGX'} />
+        <SmsCharacterCalculator message={message} recipientCount={selectedRecipientCount} ratesPerSms={overview?.ratesPerSms || {}} currency={overview?.balanceCurrency || 'UGX'} />
+        <label className="block text-sm font-semibold text-[#191c24]">Recipient group
+          <select className="field mt-2 w-full" value={membershipPosition} onChange={event => setMembershipPosition(event.target.value)}>
+            <option value="all">All opted-in members and leaders</option>
+            {(overview?.membershipPositions || []).map(position => <option key={position} value={position}>{position}</option>)}
+          </select>
+          <span className="mt-1 block text-xs font-normal text-gray-500">Groups are read from the membership position assigned to each member profile. Only active members and leaders who opted in to SMS are included.</span>
+        </label>
         <label className="block text-sm font-semibold text-[#191c24]">Message
           <textarea className="field mt-2 min-h-36 w-full" rows="5" maxLength={1000} value={message} onChange={event => setMessage(event.target.value)} placeholder="Write a clear ministry announcement..." />
         </label>
@@ -124,11 +136,11 @@ export default function SMSCenterPage({ role }) {
             <button type="button" onClick={() => send(null, true)} disabled={sending || loading || !overview?.configured || !overview?.smsEnabled || !message.trim() || !testPhone.trim()} className="rounded-lg border border-blue-300 bg-white px-4 py-2 text-sm font-semibold text-blue-900 disabled:opacity-50">{sending ? 'Sending…' : 'Send test SMS'}</button>
           </div>
         </div>
-        <div className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Campaign audience is restricted to active members and leaders who have enabled SMS updates. Only valid Ugandan mobile numbers are included. A maximum of 500 unique recipients is processed per campaign. SMSUG acceptance is not the same as handset delivery; final statuses are refreshed from delivery reports. Use the test button above before sending a campaign.</div>
+        <div className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Campaign audience is restricted to the selected membership position, or all active members and leaders, who have enabled SMS updates. Only valid Ugandan mobile numbers are included. A maximum of 500 unique recipients is processed per campaign. SMSUG acceptance is not the same as handset delivery; final statuses are refreshed from delivery reports. Use the test button above before sending a campaign.</div>
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={sending || loading || !overview?.configured || !overview?.smsEnabled || !overview?.optedInRecipients || !message.trim()} className="rounded-lg bg-[#009cff] px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{sending ? 'Sending campaign…' : 'Send SMS announcement'}</button>
+          <button type="submit" disabled={sending || loading || !overview?.configured || !overview?.smsEnabled || !selectedRecipientCount || !message.trim()} className="rounded-lg bg-[#009cff] px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{sending ? 'Sending campaign…' : 'Send SMS announcement'}</button>
           <button type="button" onClick={load} disabled={loading || sending || refreshingBalance} className="rounded-lg border border-gray-200 px-4 py-3 text-sm font-semibold text-[#191c24] disabled:opacity-50">Refresh SMS Centre</button>
         </div>
       </form>

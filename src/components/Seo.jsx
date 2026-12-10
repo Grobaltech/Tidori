@@ -102,7 +102,8 @@ export default function Seo({
     };
     const graph = [organization, website, webpage];
     if (structuredData && typeof structuredData === 'object') {
-      const { '@context': structuredContext, ...structuredEntity } = structuredData;
+      const structuredEntity = { ...structuredData };
+      delete structuredEntity['@context'];
       if (structuredEntity['@type']) graph.push(structuredEntity);
     }
     if (Array.isArray(breadcrumbs) && breadcrumbs.length) {
@@ -117,7 +118,7 @@ export default function Seo({
       });
     }
     setJsonLd({ '@context': 'https://schema.org', '@graph': graph });
-  }, [title, description, path, image, noindex, ogType, structuredData]);
+  }, [title, description, path, image, noindex, ogType, structuredData, breadcrumbs]);
 
   return null;
 }

@@ -88,8 +88,8 @@ const sectionFromPath = (pathname) => {
 const sectionPath = (id) => `/admin/${sectionSlugs[id] || 'overview'}/`;
 
 const tableConfig = {
-  users: { table: 'profiles', title: 'User accounts', columns: [['full_name','Full name'],['email','Email'],['phone','Phone'],['role','Account role'],['member_status','Membership status'],['created_at','Registered']], search: ['full_name','email','phone','role','member_status'] },
-  members: { table: 'profiles', title: 'Member records', columns: [['full_name','Full name'],['email','Email'],['phone','Phone'],['role','Account role'],['member_status','Church status'],['created_at','Joined']], search: ['full_name','email','phone','role','member_status'] },
+  users: { table: 'profiles', title: 'User accounts', columns: [['full_name','Full name'],['email','Email'],['phone','Phone'],['role','Account role'],['member_status','Membership status'],['created_at','Registered']], search: ['full_name','email','phone','role','member_status','membership_position'] },
+  members: { table: 'profiles', title: 'Member records', columns: [['full_name','Full name'],['email','Email'],['phone','Phone'],['role','Account role'],['member_status','Church status'],['membership_position','Membership position'],['created_at','Joined']], search: ['full_name','email','phone','role','member_status'] },
   events: { table: 'events', title: 'Events', columns: [['title','Title'],['location','Location'],['starts_at','Starts'],['published','Published']], search: ['title','location','description'] },
   finance: { table: 'finance_expenses', title: 'Financial management', columns: [['expense_date','Date'],['category','Category'],['description','Description'],['amount','Amount'],['currency','Currency']], search: ['category','description','reference'] },
   appointments: { table: 'appointments', title: 'Pastor appointments', columns: [['full_name','Name'],['phone','Phone'],['appointment_type','Appointment'],['requested_at','Requested date'],['status','Status'],['payment_status','Payment']], search: ['full_name','phone','email','appointment_type','status','payment_status'] },

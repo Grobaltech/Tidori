@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 import { FaBell, FaCheckCircle, FaExclamationTriangle, FaRedoAlt } from 'react-icons/fa';
 
 export default function DirectorNotificationsPage({ role }) {
-  const [settings, setSettings] = useState({ recipient_name: '', recipient_phone: '', application_notifications_enabled: true, financial_notifications_enabled: true });
+  const [settings, setSettings] = useState({ recipient_name: '', recipient_phone: '', application_notifications_enabled: true, appointment_notifications_enabled: true, financial_notifications_enabled: true });
   const [history, setHistory] = useState([]);
   const [securityAudit, setSecurityAudit] = useState([]);
   const [smsConfigured, setSmsConfigured] = useState(false);
@@ -64,27 +64,28 @@ export default function DirectorNotificationsPage({ role }) {
   if (role !== 'super_admin') return null;
   return <section className="admin-card overflow-hidden">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">
-      <div className="flex items-center gap-2"><FaBell className="text-lg text-[#009cff]" /><div><h2 className="admin-section-title">Director Notifications</h2><p className="admin-muted mt-1">SMS alerts for new bursary applications and financial activity across Tidori</p></div></div>
+      <div className="flex items-center gap-2"><FaBell className="text-lg text-[#009cff]" /><div><h2 className="admin-section-title">Director Notifications</h2><p className="admin-muted mt-1">SMS alerts for bursary applications, appointment requests and financial activity across Tidori</p></div></div>
       <span className="admin-pill">{smsConfigured ? 'SMSUG configured' : 'SMSUG configuration required'}</span>
     </div>
     {loading ? <p className="p-5 text-sm text-gray-500">Loading notification settings…</p> : <>
       <form onSubmit={save} className="space-y-4 p-5">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block text-sm font-semibold text-[#191c24]">Director's name
-            <input className="mt-2 w-full rounded-lg border border-gray-200 px-3 py-3 font-normal" value={settings.recipient_name || ''} onChange={e=>setSettings(s=>({...s,recipient_name:e.target.value}))} maxLength={120} required />
-          </label>
-          <label className="block text-sm font-semibold text-[#191c24]">Director's phone number
-            <input className="mt-2 w-full rounded-lg border border-gray-200 px-3 py-3 font-normal" type="tel" placeholder="07XXXXXXXX or +2567XXXXXXXX" value={settings.recipient_phone || ''} onChange={e=>setSettings(s=>({...s,recipient_phone:e.target.value}))} required />
-          </label>
+        <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Automatic notification recipient</p>
+          {settings.recipient_user_id ? <>
+            <strong className="mt-1 block text-base text-[#191c24]">{settings.recipient_name}</strong>
+            <p className="mt-1 text-sm text-gray-600">{settings.membership_position || 'Director'} · {settings.recipient_phone || 'No phone number on profile'}</p>
+          </> : <p className="mt-1 text-sm font-semibold text-amber-800">No active member is currently assigned the Director membership position.</p>}
+          <p className="mt-2 text-xs leading-5 text-gray-500">The recipient is resolved from the member's Director membership position and profile phone number. Change the position under Users; do not enter a separate SMS number here.</p>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <label className="flex items-start gap-3 rounded-lg bg-gray-50 p-4"><input type="checkbox" className="mt-1" checked={settings.application_notifications_enabled === true} onChange={e=>setSettings(s=>({...s,application_notifications_enabled:e.target.checked}))}/><span><strong className="block text-sm text-[#191c24]">New application alerts</strong><span className="mt-1 block text-xs leading-5 text-gray-500">Send an alert after a bursary application is successfully submitted.</span></span></label>
+          <label className="flex items-start gap-3 rounded-lg bg-gray-50 p-4"><input type="checkbox" className="mt-1" checked={settings.appointment_notifications_enabled === true} onChange={e=>setSettings(s=>({...s,appointment_notifications_enabled:e.target.checked}))}/><span><strong className="block text-sm text-[#191c24]">Appointment alerts</strong><span className="mt-1 block text-xs leading-5 text-gray-500">Send an alert whenever a new pastor appointment is requested.</span></span></label>
           <label className="flex items-start gap-3 rounded-lg bg-gray-50 p-4"><input type="checkbox" className="mt-1" checked={settings.financial_notifications_enabled === true} onChange={e=>setSettings(s=>({...s,financial_notifications_enabled:e.target.checked}))}/><span><strong className="block text-sm text-[#191c24]">Financial transaction alerts</strong><span className="mt-1 block text-xs leading-5 text-gray-500">Send alerts for verified payments, failed payments and reversals.</span></span></label>
         </div>
         <p className="text-xs leading-5 text-gray-500">Alerts use the existing SMSUG production connection and follow the global SMS enable/disable setting. No test message is sent when you save.</p>
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
-        <button disabled={saving} className="rounded-lg bg-[#009cff] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save Director notification settings'}</button>
+        <button disabled={saving} className="rounded-lg bg-[#009cff] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save notification preferences'}</button>
       </form>
       <div className="border-t border-gray-100 px-5 py-4">
         <div className="mb-3 flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold text-[#191c24]">Notification delivery history</h3><p className="text-xs text-gray-500">Most recent 50 alerts, including failed deliveries</p></div><button type="button" onClick={load} className="text-sm font-semibold text-[#009cff]">Refresh</button></div>

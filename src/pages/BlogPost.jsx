@@ -100,6 +100,21 @@ export default function BlogPost() {
         path={`/blog/${encodeURIComponent(post.slug || slug)}`}
         image={post.seo_image || post.image_url || cmsSite?.seo?.imageUrl}
         noindex={post.seo_noindex === true || cmsSite?.seo?.allowIndexing === false}
+        ogType="article"
+        structuredData={{
+          '@context': 'https://schema.org',
+          '@type': 'BlogPosting',
+          headline: post.title,
+          description: post.seo_description || post.excerpt || `${post.title} — Read the latest story and update from Tidori Ministries.`,
+          image: post.seo_image || post.image_url || cmsSite?.seo?.imageUrl || 'https://www.tidoriministries.org/img/grok_1793864104245.jpg',
+          datePublished: post.published_at || undefined,
+          author: { '@type': post.author ? 'Person' : 'Organization', name: post.author || 'Tidori Ministries (U) Limited' },
+          publisher: { '@type': 'Organization', name: 'Tidori Ministries (U) Limited', url: 'https://www.tidoriministries.org' },
+          mainEntityOfPage: `https://www.tidoriministries.org/blog/${encodeURIComponent(post.slug || slug)}`,
+          inLanguage: 'en-UG',
+          articleSection: presentation.category || 'Tidori Ministries',
+          wordCount: (post.body || '').replace(/<[^>]*>/g, ' ').trim().split(/\\s+/).filter(Boolean).length,
+        }}
       />
       <section className={`relative isolate flex items-end overflow-hidden bg-[#142c35] ${presentation.hero_style === 'minimal' ? 'min-h-[250px]' : presentation.hero_style === 'compact' ? 'min-h-[320px]' : 'min-h-[390px] sm:min-h-[500px]'}`}>
         {post.image_url && presentation.show_featured_image !== false && presentation.hero_style !== 'minimal' && (

@@ -751,13 +751,20 @@ async function verificationApi(request, env, action) {
 
 async function dispatchDirectorEvent(env, event) {
   try {
-    const settingsRows = await supabaseRequest(env, "director_notification_settings?select=recipient_name,recipient_phone,application_notifications_enabled,financial_notifications_enabled& id=eq.1&limit=1".replace("& id=", "&id="));
+    const [settingsRows, directorRows] = await Promise.all([
+      supabaseRequest(env, "director_notification_settings?select=application_notifications_enabled,appointment_notifications_enabled,financial_notifications_enabled&id=eq.1&limit=1"),
+      supabaseRequest(env, "profiles?select=id,full_name,phone,membership_position,member_status&membership_position=ilike.Director&member_status=in.(member,leader)&phone=not.is.null&limit=1"),
+    ]);
     const settings = settingsRows?.[0];
-    if (!settings) return { skipped: true, reason: "Director recipient is not configured." };
+    const director = directorRows?.[0];
+    if (!director) return { skipped: true, reason: "No active member is assigned the Director membership position." };
     const applicationEvent = event.event_type === "application_submitted";
-    if (applicationEvent ? !settings.application_notifications_enabled : !settings.financial_notifications_enabled) return { skipped: true, reason: "This notification category is disabled." };
-    const phone = normaliseUgandanMobile(settings.recipient_phone);
-    if (!phone) return { skipped: true, reason: "Director phone number is not configured." };
+    const appointmentEvent = event.event_type === "appointment_requested";
+    if (applicationEvent && !settings?.application_notifications_enabled) return { skipped: true, reason: "Bursary application notifications are disabled." };
+    if (appointmentEvent && !settings?.appointment_notifications_enabled) return { skipped: true, reason: "Appointment notifications are disabled." };
+    if (!applicationEvent && !appointmentEvent && !settings?.financial_notifications_enabled) return { skipped: true, reason: "Financial notifications are disabled." };
+    const phone = normaliseUgandanMobile(director.phone);
+    if (!phone) return { skipped: true, reason: "The assigned Director does not have a valid phone number." };
     const idempotencyKey = clean(event.idempotency_key, 200);
     if (!idempotencyKey) return { skipped: true, reason: "Missing event idempotency key." };
     const created = await supabaseRequest(env, "notification_outbox?on_conflict=idempotency_key", {
@@ -766,7 +773,8 @@ async function dispatchDirectorEvent(env, event) {
         event_type: event.event_type, source_table: event.source_table,
         source_id: String(event.source_id), idempotency_key: idempotencyKey,
         recipient_phone: phone, message: clean(event.message, 1000),
-        event_payload: event.payload || {}, status: "pending",
+        event_payload: { ...(event.payload || {}), recipient_user_id: director.id, recipient_name: director.full_name, membership_position: director.membership_position },
+        status: "pending",
       }]),
     });
     const row = created?.[0];
@@ -777,7 +785,7 @@ async function dispatchDirectorEvent(env, event) {
         method: "PATCH", headers: { prefer: "return=minimal" },
         body: JSON.stringify({ status: "sent", attempts: 1, provider_message_id: smsResult.token || null, sent_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
       });
-      return { sent: true };
+      return { sent: true, recipient_user_id: director.id };
     } catch (error) {
       await supabaseRequest(env, `notification_outbox?id=eq.${row.id}`, {
         method: "PATCH", headers: { prefer: "return=minimal" },
@@ -790,7 +798,6 @@ async function dispatchDirectorEvent(env, event) {
     return { sent: false, error: error.message };
   }
 }
-
 
 async function markInvitationAcceptedApi(request, env) {
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
@@ -855,12 +862,21 @@ async function directorNotificationsApi(request, env) {
   if (access.error) return access.error;
   try {
     if (request.method === "GET") {
-      const [settings, history, securityAudit] = await Promise.all([
+      const [settingsRows, directorRows, history, securityAudit] = await Promise.all([
         supabaseRequest(env, "director_notification_settings?select=*&id=eq.1&limit=1"),
+        supabaseRequest(env, "profiles?select=id,full_name,email,phone,membership_position,member_status&membership_position=ilike.Director&member_status=in.(member,leader)&limit=1"),
         supabaseRequest(env, "notification_outbox?select=id,event_type,source_table,source_id,recipient_phone,message,status,attempts,last_error,created_at,sent_at&order=created_at.desc&limit=50"),
         supabaseRequest(env, "security_audit_logs?select=id,event_type,outcome,actor_user_id,subject_user_id,application_id,details,created_at&order=created_at.desc&limit=50"),
       ]);
-      return json({ settings: settings?.[0] || null, history: history || [], securityAudit: securityAudit || [], smsConfigured: Boolean(env.SMSUG_API_KEY) });
+      const director = directorRows?.[0] || null;
+      const settings = {
+        ...(settingsRows?.[0] || {}),
+        recipient_user_id: director?.id || null,
+        recipient_name: director?.full_name || "",
+        recipient_phone: director?.phone || "",
+        membership_position: director?.membership_position || "",
+      };
+      return json({ settings, director, history: history || [], securityAudit: securityAudit || [], smsConfigured: Boolean(env.SMSUG_API_KEY) });
     }
     if (request.method === "POST") {
       const input = await request.json().catch(() => null);
@@ -884,20 +900,27 @@ async function directorNotificationsApi(request, env) {
           return json({ error: error.message || "Notification retry failed." }, 502);
         }
       }
-      const recipientName = clean(input?.recipient_name, 120);
-      const recipientPhone = normaliseUgandanMobile(input?.recipient_phone);
-      if (!recipientName || !recipientPhone) return json({ error: "Enter the Director's name and a valid Ugandan phone number." }, 400);
+      const directorRows = await supabaseRequest(env, "profiles?select=id,full_name,phone,membership_position,member_status&membership_position=ilike.Director&member_status=in.(member,leader)&limit=1");
+      const director = directorRows?.[0];
+      if (!director) return json({ error: "Assign the Director membership position to an active member before saving notification preferences." }, 409);
+      const recipientPhone = normaliseUgandanMobile(director.phone);
+      if (!recipientPhone) return json({ error: "The member assigned as Director needs a valid phone number in their profile." }, 409);
       const update = {
-        id: 1, recipient_name: recipientName, recipient_phone: recipientPhone,
-        application_notifications_enabled: input.application_notifications_enabled === true,
-        financial_notifications_enabled: input.financial_notifications_enabled === true,
-        updated_by: access.user.id, updated_at: new Date().toISOString(),
+        id: 1,
+        recipient_user_id: director.id,
+        recipient_name: clean(director.full_name, 120),
+        recipient_phone: recipientPhone,
+        application_notifications_enabled: input?.application_notifications_enabled === true,
+        appointment_notifications_enabled: input?.appointment_notifications_enabled === true,
+        financial_notifications_enabled: input?.financial_notifications_enabled === true,
+        updated_by: access.user.id,
+        updated_at: new Date().toISOString(),
       };
       await supabaseRequest(env, "director_notification_settings?on_conflict=id", {
         method: "POST", headers: { prefer: "resolution=merge-duplicates,return=representation" },
         body: JSON.stringify(update),
       });
-      return json({ success: true, settings: update });
+      return json({ success: true, settings: { ...update, membership_position: director.membership_position } });
     }
     if (request.method === "PATCH") {
       const input = await request.json().catch(() => null);
@@ -1123,7 +1146,7 @@ async function adminUsers(request, env) {
         authUsers.push(...batch);
         if (batch.length < 100) break;
       }
-      const profiles = await supabaseRequest(env, "profiles?select=id,full_name,email,phone,role,member_status,created_at");
+      const profiles = await supabaseRequest(env, "profiles?select=id,full_name,email,phone,role,member_status,membership_position,created_at");
       const byId = new Map((profiles || []).map((p) => [p.id, p]));
       const users = authUsers.map((authUser) => {
         const p = byId.get(authUser.id) || {};
@@ -1134,6 +1157,7 @@ async function adminUsers(request, env) {
           phone: p.phone || authUser.phone || "",
           role: p.role || "member",
           member_status: p.member_status || "visitor",
+          membership_position: p.membership_position || "",
           created_at: p.created_at || authUser.created_at,
           last_sign_in_at: authUser.last_sign_in_at || null,
           email_confirmed_at: authUser.email_confirmed_at || null,
@@ -1160,8 +1184,12 @@ async function adminUsers(request, env) {
       if (input.member_status && !allowedStatuses.includes(input.member_status)) return json({ error: "Invalid membership status." }, 400);
 
       const profilePatch = {};
-      for (const field of ["full_name", "email", "phone", "role", "member_status"]) {
-        if (Object.prototype.hasOwnProperty.call(input, field)) profilePatch[field] = field === "email" ? clean(input[field], 200).toLowerCase() : clean(input[field], field === "full_name" ? 120 : 80);
+      for (const field of ["full_name", "email", "phone", "role", "member_status", "membership_position"]) {
+        if (Object.prototype.hasOwnProperty.call(input, field)) {
+          if (field === "email") profilePatch[field] = clean(input[field], 200).toLowerCase();
+          else if (field === "membership_position") profilePatch[field] = clean(input[field], 120) || null;
+          else profilePatch[field] = clean(input[field], field === "full_name" ? 120 : 80);
+        }
       }
       if (profilePatch.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profilePatch.email)) return json({ error: "Enter a valid email address." }, 400);
       if (Object.keys(profilePatch).some((key) => ["email", "phone", "full_name"].includes(key))) {
@@ -1498,6 +1526,14 @@ async function createAppointmentRequest(request, env) {
   });
   const appointment = rows?.[0];
   if (!appointment?.id) throw new Error("The appointment request could not be saved.");
+  await dispatchDirectorEvent(env, {
+    event_type: "appointment_requested",
+    source_table: "appointments",
+    source_id: appointment.id,
+    idempotency_key: `appointment_requested:appointments:${appointment.id}`,
+    message: `Tidori: NEW APPOINTMENT REQUEST. Applicant: ${clean(fullName,70)}. Service: ${clean(appointmentType,70)}. Meeting: ${clean(meetingMode,20)}. Scheduled: ${kampalaTimestamp(requestedAt)}. Contact: ${clean(phone,25)}. Fee: ${clean(currency,3)} ${Number(amount || 0).toLocaleString()}. Status: requested.`,
+    payload: { applicant_name: fullName, phone, appointment_type: appointmentType, meeting_mode: meetingMode, requested_at: requestedAt.toISOString(), fee_amount: amount, currency, payment_status: "unpaid" },
+  });
   if (amount === 0) return json({ success: true, appointment_id: appointment.id, fee_amount: 0, currency, free: true });
 
   try {

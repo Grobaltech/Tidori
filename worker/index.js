@@ -2470,7 +2470,7 @@ async function cloudflareTurnIceServers(env) {
 }
 
 const SEO_ORIGIN = "https://www.tidoriministries.org";
-const SEO_STATIC_PATHS = ["/", "/about", "/outreach", "/events", "/blog", "/ministries", "/team", "/give", "/bursaries", "/volunteer", "/contact"];
+const SEO_STATIC_PATHS = ["/", "/about", "/outreach", "/events", "/blog", "/ministries", "/team", "/give", "/bursaries", "/volunteer", "/contact", "/appointments"];
 
 function xmlEscape(value) {
   return String(value ?? "")
@@ -2490,9 +2490,9 @@ async function publicSitemap(env) {
         const pageSettings = seoSettings.pages || {};
         urls = SEO_STATIC_PATHS.filter(path => pageSettings[path]?.noindex !== true)
           .map(path => `<url><loc>${SEO_ORIGIN}${path}</loc></url>`);
-        const posts = await supabaseRequest(env, "posts?select=slug,published_at,seo_noindex&published=eq.true&seo_noindex=eq.false&order=published_at.desc&limit=5000");
+        const posts = await supabaseRequest(env, "posts?select=slug,published_at,seo_noindex&published=eq.true&order=published_at.desc&limit=5000");
         for (const post of posts || []) {
-          if (!post.slug) continue;
+          if (!post.slug || post.seo_noindex === true) continue;
           const loc = `${SEO_ORIGIN}/blog/${encodeURIComponent(post.slug)}`;
           const lastmod = post.published_at ? `<lastmod>${xmlEscape(new Date(post.published_at).toISOString())}</lastmod>` : "";
           urls.push(`<url><loc>${xmlEscape(loc)}</loc>${lastmod}</url>`);

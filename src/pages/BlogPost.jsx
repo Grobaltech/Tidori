@@ -101,6 +101,7 @@ export default function BlogPost() {
         image={post.seo_image || post.image_url || cmsSite?.seo?.imageUrl}
         noindex={post.seo_noindex === true || cmsSite?.seo?.allowIndexing === false}
         ogType="article"
+        breadcrumbs={[{ name: "Home", url: "/" }, { name: "Blog & News", url: "/blog" }, { name: post.title }]}
         structuredData={{
           '@context': 'https://schema.org',
           '@type': 'BlogPosting',

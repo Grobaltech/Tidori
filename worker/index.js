@@ -993,7 +993,7 @@ async function adminSmsApi(request, env) {
     }
     try {
       const [recipients, historyRows, settings] = await Promise.all([
-        supabaseRequest(env, "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000"),
+        supabaseRequest(env, "profiles?select=id,phone,membership_position&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000"),
         supabaseRequest(env, "sms_message_logs?select=id,recipient_phone,message,status,provider,provider_message_id,provider_status,provider_cost,provider_response,error_message,created_at&order=created_at.desc&limit=100"),
         supabaseRequest(env, "sms_settings?select=is_enabled&limit=1"),
       ]);
@@ -1015,6 +1015,16 @@ async function adminSmsApi(request, env) {
         }
       }
       const validRecipients = [...new Set((recipients || []).map(row => normaliseUgandanMobile(row.phone)).filter(Boolean))];
+      const positionPhones = new Map();
+      for (const row of recipients || []) {
+        const position = clean(row.membership_position, 120);
+        const phone = normaliseUgandanMobile(row.phone);
+        if (!position || !phone) continue;
+        if (!positionPhones.has(position)) positionPhones.set(position, new Set());
+        positionPhones.get(position).add(phone);
+      }
+      const membershipPositionCounts = Object.fromEntries([...positionPhones.entries()].map(([position, phones]) => [position, phones.size]));
+      const membershipPositions = Object.keys(membershipPositionCounts).sort((a, b) => a.localeCompare(b));
       return json({
         configured: Boolean(env.SMSUG_API_KEY),
         provider: "SMSUG",
@@ -1029,6 +1039,8 @@ async function adminSmsApi(request, env) {
         supabaseProjectRef: new URL(env.SUPABASE_URL).hostname.split(".")[0],
         smsEnabled: settings?.[0]?.is_enabled === true,
         optedInRecipients: validRecipients.length,
+        membershipPositions,
+        membershipPositionCounts,
         history,
       });
     } catch (error) {
@@ -1058,7 +1070,11 @@ async function adminSmsApi(request, env) {
     if (testPhone) {
       recipients = [[testPhone, null]];
     } else {
-      const profiles = await supabaseRequest(env, "profiles?select=id,phone&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null&limit=10000");
+      const membershipPosition = clean(input?.membershipPosition, 120);
+      const membershipFilter = membershipPosition && membershipPosition !== "all"
+        ? `&membership_position=eq.${encodeURIComponent(membershipPosition)}`
+        : "";
+      const profiles = await supabaseRequest(env, `profiles?select=id,phone,membership_position&sms_opt_in=eq.true&member_status=in.(member,leader)&phone=not.is.null${membershipFilter}&limit=10000`);
       const byPhone = new Map();
       for (const profile of profiles || []) {
         const phone = normaliseUgandanMobile(profile.phone);

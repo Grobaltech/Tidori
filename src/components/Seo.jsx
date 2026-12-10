@@ -34,6 +34,7 @@ export default function Seo({
   noindex = false,
   ogType = 'website',
   structuredData,
+  breadcrumbs = [],
 }) {
   useEffect(() => {
     const canonicalUrl = new URL(path || window.location.pathname, ORIGIN).toString();
@@ -99,7 +100,23 @@ export default function Seo({
       about: { '@id': ORGANIZATION_ID },
       primaryImageOfPage: { '@type': 'ImageObject', url: resolvedImage },
     };
-    setJsonLd(structuredData || { '@context': 'https://schema.org', '@graph': [organization, website, webpage] });
+    const graph = [organization, website, webpage];
+    if (structuredData && typeof structuredData === 'object') {
+      const { '@context': structuredContext, ...structuredEntity } = structuredData;
+      if (structuredEntity['@type']) graph.push(structuredEntity);
+    }
+    if (Array.isArray(breadcrumbs) && breadcrumbs.length) {
+      graph.push({
+        '@type': 'BreadcrumbList',
+        itemListElement: breadcrumbs.map((item, index) => ({
+          '@type': 'ListItem',
+          position: index + 1,
+          name: item.name,
+          ...(item.url ? { item: new URL(item.url, ORIGIN).toString() } : {}),
+        })),
+      });
+    }
+    setJsonLd({ '@context': 'https://schema.org', '@graph': graph });
   }, [title, description, path, image, noindex, ogType, structuredData]);
 
   return null;

@@ -14,6 +14,7 @@ export default function Blog() {
         title="Christian Articles, Devotionals & Ministry News | Tidori Ministries Uganda"
         description="Read Christian devotionals, Bible reflections, ministry news, testimonies and community stories from Tidori Ministries in Uganda. Explore faith resources and ways to serve."
         path="/blog"
+        breadcrumbs={[{ name: "Home", url: "/" }, { name: "Blog & News", url: "/blog" }]}
       />
       <PageHeader title="Blog & News" />
       <section className="py-11">

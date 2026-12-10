@@ -80,6 +80,7 @@ export default function UserManagementPage({ role }) {
         phone: editing.phone,
         role: editing.role,
         member_status: editing.member_status,
+        membership_position: editing.membership_position,
       });
       setNotice(result.message || "User account updated.");
       setEditing(null);
@@ -99,7 +100,7 @@ export default function UserManagementPage({ role }) {
     finally { setBusyId(""); }
   };
 
-  const filtered = users.filter((item) => [item.full_name, item.email, item.phone, item.role, item.member_status].some((value) => String(value || "").toLowerCase().includes(searchTerm.toLowerCase())));
+  const filtered = users.filter((item) => [item.full_name, item.email, item.phone, item.role, item.member_status, item.membership_position].some((value) => String(value || "").toLowerCase().includes(searchTerm.toLowerCase())));
   const fieldClass = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#009cff]";
 
   if (role !== "super_admin") return <section className="admin-card p-6"><h2 className="admin-section-title">Restricted user management</h2><p className="mt-2 text-sm text-gray-600">Only the Tidori super administrator can invite users, edit account details, change roles, suspend accounts or send password reset emails. You can ask the super administrator to perform these actions.</p></section>;
@@ -125,13 +126,13 @@ export default function UserManagementPage({ role }) {
       {notice && <p role="status" className="m-5 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div><p className="text-sm font-semibold text-[#191c24]">Registered authentication users</p><p className="text-xs text-gray-500">Select Edit to update profile information or account permissions.</p></div><input className={fieldClass + " max-w-sm"} placeholder="Search name, email, phone or role…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} /></div>
       <div className="overflow-x-auto">
-        <table className="admin-table w-full min-w-[920px]"><thead><tr><th>User</th><th>Phone</th><th>Account role</th><th>Membership</th><th>Last sign-in</th><th>Status</th><th>Actions</th></tr></thead>
+        <table className="admin-table w-full min-w-[920px]"><thead><tr><th>User</th><th>Phone</th><th>Account role</th><th>Membership status</th><th>Membership position</th><th>Last sign-in</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>{filtered.map(item => <tr key={item.id}>
             <td><strong className="block text-[#191c24]">{item.full_name || "Unnamed user"}</strong><span className="text-xs text-gray-500">{item.email}</span></td>
-            <td>{item.phone || "—"}</td><td><span className="capitalize">{String(item.role).replaceAll("_"," ")}</span></td><td className="capitalize">{item.member_status || "visitor"}</td><td>{formatValue(item.last_sign_in_at)}</td>
+            <td>{item.phone || "—"}</td><td><span className="capitalize">{String(item.role).replaceAll("_"," ")}</span></td><td className="capitalize">{item.member_status || "visitor"}</td><td>{item.membership_position || "—"}</td><td>{formatValue(item.last_sign_in_at)}</td>
             <td><span className={item.is_banned ? "rounded-full bg-red-50 px-2 py-1 text-xs font-semibold text-red-700" : "rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700"}>{item.is_banned ? "Suspended" : item.email_confirmed_at ? "Active" : "Awaiting confirmation"}</span></td>
             <td><div className="flex flex-wrap gap-1.5">
-              <button type="button" onClick={() => setEditing({ id:item.id, full_name:item.full_name || "", email:item.email || "", phone:item.phone || "", role:item.role || "member", member_status:item.member_status || "visitor" })} className="rounded border border-gray-200 px-2 py-1 text-xs font-semibold">Edit</button>
+              <button type="button" onClick={() => setEditing({ id:item.id, full_name:item.full_name || "", email:item.email || "", phone:item.phone || "", role:item.role || "member", member_status:item.member_status || "visitor", membership_position:item.membership_position || "" })} className="rounded border border-gray-200 px-2 py-1 text-xs font-semibold">Edit</button>
               <button type="button" disabled={busyId === item.id} onClick={() => act(item.id, "reset_password")} className="rounded border border-gray-200 px-2 py-1 text-xs font-semibold disabled:opacity-50">Reset password</button>
               <button type="button" disabled={busyId === item.id} onClick={() => act(item.id, item.is_banned ? "unsuspend" : "suspend")} className="rounded border border-gray-200 px-2 py-1 text-xs font-semibold disabled:opacity-50">{item.is_banned ? "Restore" : "Suspend"}</button>
               <button type="button" disabled={busyId === item.id} onClick={() => act(item.id, "delete")} className="rounded border border-red-200 px-2 py-1 text-xs font-semibold text-red-700 disabled:opacity-50">Delete</button>
@@ -151,6 +152,7 @@ export default function UserManagementPage({ role }) {
         <label className="text-xs font-semibold text-gray-600">Phone<input className={fieldClass + " mt-1"} value={editing.phone} onChange={e => setEditing(v => ({...v,phone:e.target.value}))} /></label>
         <label className="text-xs font-semibold text-gray-600">Account role<select className={fieldClass + " mt-1"} value={editing.role} onChange={e => setEditing(v => ({...v,role:e.target.value}))}><option value="member">Member</option><option value="leader">Leader</option><option value="admin">Administrator</option><option value="super_admin">Super administrator</option></select></label>
         <label className="text-xs font-semibold text-gray-600">Membership status<select className={fieldClass + " mt-1"} value={editing.member_status} onChange={e => setEditing(v => ({...v,member_status:e.target.value}))}><option value="visitor">Visitor</option><option value="member">Member</option><option value="leader">Leader</option></select></label>
+        <label className="text-xs font-semibold text-gray-600">Membership position<input className={fieldClass + " mt-1"} value={editing.membership_position || ""} onChange={e => setEditing(v => ({...v,membership_position:e.target.value}))} maxLength={120} placeholder="e.g. Director, Senior Pastor, Pastor" /><span className="mt-1 block font-normal text-gray-500">This is a church membership designation, not an account permission.</span></label>
         <div className="flex items-end gap-2"><button disabled={busyId === editing.id} className="rounded-lg bg-[#009cff] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{busyId === editing.id ? "Saving…" : "Save changes"}</button><button type="button" onClick={() => setEditing(null)} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-semibold">Cancel</button></div>
         <p className="text-xs leading-5 text-gray-500 sm:col-span-2">Changing an email address is handled by Supabase Auth. Depending on your project’s email security settings, Supabase may require the user to confirm the new address. Never enter or view a user’s existing password here.</p>
       </form>

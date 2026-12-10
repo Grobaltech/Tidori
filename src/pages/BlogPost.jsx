@@ -113,7 +113,7 @@ export default function BlogPost() {
           mainEntityOfPage: `https://www.tidoriministries.org/blog/${encodeURIComponent(post.slug || slug)}`,
           inLanguage: 'en-UG',
           articleSection: presentation.category || 'Tidori Ministries',
-          wordCount: (post.body || '').replace(/<[^>]*>/g, ' ').trim().split(/\\s+/).filter(Boolean).length,
+          wordCount: (post.body || '').replace(/<[^>]*>/g, ' ').trim().split(/\s+/).filter(Boolean).length,
         }}
       />
       <section className={`relative isolate flex items-end overflow-hidden bg-[#142c35] ${presentation.hero_style === 'minimal' ? 'min-h-[250px]' : presentation.hero_style === 'compact' ? 'min-h-[320px]' : 'min-h-[390px] sm:min-h-[500px]'}`}>

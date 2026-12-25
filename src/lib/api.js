@@ -95,3 +95,99 @@ export const getHomepageSlides = async () => {
 
 export const getMinistries = () => publicRows('site_ministries', defaultSite.ministries);
 export const getSiteFacts = () => publicRows('site_facts', defaultSite.facts);
+
+
+// ---------- Public website-wide search index ----------
+// Each source is loaded independently: a missing table or transient database
+// error must never prevent visitors from searching the remaining public content.
+export const getWebsiteSearchIndex = async () => {
+  const sources = await Promise.allSettled([
+    getPosts(), getEvents(), getMinistries(), getOutreach(), getTeam(), getSiteContent()
+  ]);
+  const value = (index) => sources[index].status === 'fulfilled' ? sources[index].value || [] : [];
+  const [posts, events, ministries, outreach, team, siteContent] = [
+    value(0), value(1), value(2), value(3), value(4), value(5)
+  ];
+  const entries = [];
+  const add = (item) => {
+    if (!item?.title || !item?.to) return;
+    const text = [item.title, item.description, item.content, item.category, item.type]
+      .filter(Boolean).join(' ').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();
+    entries.push({ ...item, searchable: text.toLocaleLowerCase() });
+  };
+
+  posts.forEach((item) => add({
+    title: item.title, description: item.excerpt || item.body, content: item.body,
+    type: 'Blog & News', category: item.presentation?.category || 'Articles',
+    to: item.slug ? `/blog/${item.slug}` : '/blog'
+  }));
+  events.forEach((item) => add({
+    title: item.title, description: item.description || item.location,
+    content: item.location, type: 'Event', category: 'Events', to: '/events'
+  }));
+  ministries.forEach((item) => add({
+    title: item.title, description: item.description || item.text,
+    content: item.text, type: 'Ministry', category: 'Ministries',
+    to: item.page_url || '/ministries'
+  }));
+  outreach.forEach((item) => add({
+    title: item.title, description: item.summary || item.description,
+    content: item.description, type: 'Outreach', category: 'Community Outreach', to: '/outreach'
+  }));
+  team.forEach((item) => add({
+    title: item.name, description: item.role, type: 'Leadership', category: 'Our Team', to: '/team'
+  }));
+
+  const pages = [
+    ['/about','About Tidori Ministries','Our mission, vision, values, leadership and Christian community work.','About'],
+    ['/outreach','Community Outreach','Community development, charitable service and outreach projects.','Outreach'],
+    ['/events','Events & Gatherings','Upcoming church events, Christian gatherings and ministry activities.','Events'],
+    ['/blog','Blog & News','Christian articles, devotionals, testimonies and ministry news.','Blog & News'],
+    ['/ministries','Our Ministries','Discover the ministries, services and ways to grow in faith and serve.','Ministries'],
+    ['/team','Our Leadership Team','Meet the people serving through Tidori Ministries.','Leadership'],
+    ['/give','Give & Donations','Support the work, ministry and community outreach of Tidori Ministries.','Giving'],
+    ['/bursaries','Bursaries & Scholarships','Education support, bursary programme information and application guidance.','Education'],
+    ['/volunteer','Volunteer & Serve','Volunteer opportunities and ways to contribute your time and skills.','Volunteering'],
+    ['/contact','Contact Tidori Ministries','Contact details, enquiries, partnerships and prayer requests.','Contact'],
+    ['/appointments','Appointments','Request an appointment for pastoral support and ministry guidance.','Appointments'],
+    ['/spiritual-mentoring','Guided Live Prayer & Spiritual Mentoring','Urgent crisis alignment calls, critical season breakthrough sessions, executive and diaspora watch retainers, family sanctuary and spiritual mentoring.','Spiritual Support'],
+    ['/members','Tidori Connect Community','Connect with the Tidori Ministries community and member services.','Community']
+  ];
+  pages.forEach(([to,title,description,type]) => add({title,description,type,category:type,to}));
+  const mentoring = siteContent?.spiritualMentoring;
+  if (mentoring?.enabled !== false && mentoring) {
+    add({ title:mentoring.title || 'Guided Live Prayer & Spiritual Mentoring',
+      description:[mentoring.subtitle,mentoring.introduction,mentoring.contactIntro].filter(Boolean).join(' '),
+      content:[...(mentoring.highlights || []),...(mentoring.services || []).flatMap(s=>[s.title,s.summary,s.detail])].join(' '),
+      type:'Spiritual Support',category:'Spiritual Mentoring',to:'/spiritual-mentoring' });
+  }
+  const seoPages = siteContent?.seo?.pages || {};
+  Object.entries(seoPages).forEach(([path,meta]) => {
+    if (!meta?.title || !pages.some(([to])=>to===path)) return;
+    const existing = entries.find(entry=>entry.to===path && entry.type!=='Blog & News');
+    if (existing) add({title:meta.title,description:meta.description||'',type:'Website Page',category:'Website Pages',to:path});
+  });
+  return entries;
+};
+
+export const rankWebsiteSearchResults = (items, query) => {
+  const terms = query.toLocaleLowerCase().trim().split(/\\s+/).filter(Boolean);
+  if (!terms.length) return [];
+  return items.map((item) => {
+    const title = (item.title || '').toLocaleLowerCase();
+    const description = (item.description || '').toLocaleLowerCase();
+    const content = (item.searchable || '').toLocaleLowerCase();
+    const all = terms.every(term => content.includes(term));
+    if (!all) return null;
+    let score = 0;
+    const full = terms.join(' ');
+    if (title === full) score += 120;
+    else if (title.startsWith(full)) score += 80;
+    else if (title.includes(full)) score += 55;
+    terms.forEach(term => {
+      if (title.includes(term)) score += 18;
+      if (description.includes(term)) score += 5;
+    });
+    return { ...item, score };
+  }).filter(Boolean).sort((a,b)=>b.score-a.score || a.title.localeCompare(b.title));
+};

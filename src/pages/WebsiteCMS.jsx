@@ -176,7 +176,11 @@ export default function WebsiteCMS() {
         {field('Hero subtitle','subtitle',sm.subtitle,setSpiritualField)}
         {field('Hero panel eyebrow','panelEyebrow',sm.panelEyebrow,setSpiritualField)}
         {field('Hero panel title','panelTitle',sm.panelTitle,setSpiritualField)}
-        {field('Section heading','processTitle',sm.processTitle,setSpiritualField)}
+        {field('Services section kicker','servicesKicker',sm.servicesKicker||'Spiritual Support',setSpiritualField)}
+        {field('Services section heading','servicesTitle',sm.servicesTitle||'Find the support that speaks to your season',setSpiritualField)}
+        {field('How it works kicker','processKicker',sm.processKicker||'How it works',setSpiritualField)}
+        {field('How it works heading','processTitle',sm.processTitle,setSpiritualField)}
+        {field('Enquiry form kicker','formKicker',sm.formKicker||'Start a conversation',setSpiritualField)}
         {field('Enquiry form heading','contactTitle',sm.contactTitle,setSpiritualField)}
         {field('Enquiry form introduction','contactIntro',sm.contactIntro,setSpiritualField)}
         {field('Bottom call-to-action heading','ctaTitle',sm.ctaTitle,setSpiritualField)}
@@ -186,7 +190,7 @@ export default function WebsiteCMS() {
         {field('Contact email','email',sm.email,setSpiritualField)}
         {field('Website display address','website',sm.website,setSpiritualField)}
       </div>
-      {['introduction','safetyNote'].map(key=><label key={key} className="mt-4 block text-xs font-semibold text-gray-600">{key==='introduction'?'Hero introduction':'Safety note'}<textarea rows={3} className={input+' mt-1'} value={sm[key]||''} onChange={e=>setSpiritualField(key,e.target.value)}/></label>)}
+      {['introduction','servicesIntro','contactIntro','safetyNote'].map(key=><label key={key} className="mt-4 block text-xs font-semibold text-gray-600">{({introduction:'Hero introduction',servicesIntro:'Services introduction',contactIntro:'Enquiry form introduction',safetyNote:'Safety note'})[key]}<textarea rows={3} className={input+' mt-1'} value={sm[key]||''} onChange={e=>setSpiritualField(key,e.target.value)}/></label>)}
       <div className="mt-7 border-t border-gray-100 pt-5"><h4 className="mb-3 text-sm font-bold text-[#202b3b]">Hero highlights</h4>{sm.highlights.map((value,index)=><label key={index} className="mb-3 block text-xs font-semibold text-gray-600">Highlight {index+1}<input className={input+' mt-1'} value={value} onChange={e=>setSite(v=>({...v,spiritualMentoring:{...sm,highlights:sm.highlights.map((x,i)=>i===index?e.target.value:x)}}))}/></label>)}</div>
       <div className="mt-7 border-t border-gray-100 pt-5"><h4 className="mb-3 text-sm font-bold text-[#202b3b]">Four ministry services</h4>{sm.services.map((item,index)=><div key={index} className="mb-4 rounded-xl border border-gray-200 p-4"><strong className="mb-3 block text-sm text-[#202b3b]">Service {index+1}</strong>{[['title','Service title'],['summary','Short summary'],['detail','Full description']].map(([key,label])=><label key={key} className="mb-3 block text-xs font-semibold text-gray-600">{label}{key==='detail'?<textarea rows={3} className={input+' mt-1'} value={item[key]||''} onChange={e=>setSpiritualArray('services',index,key,e.target.value)}/>:<input className={input+' mt-1'} value={item[key]||''} onChange={e=>setSpiritualArray('services',index,key,e.target.value)}/>}</label>)}</div>)}</div>
       <div className="mt-7 border-t border-gray-100 pt-5"><h4 className="mb-3 text-sm font-bold text-[#202b3b]">How it works steps</h4>{sm.steps.map((item,index)=><div key={index} className="mb-4 rounded-xl border border-gray-200 p-4"><strong className="mb-3 block text-sm text-[#202b3b]">Step {index+1}</strong><label className="mb-3 block text-xs font-semibold text-gray-600">Title<input className={input+' mt-1'} value={item.title||''} onChange={e=>setSpiritualArray('steps',index,'title',e.target.value)}/></label><label className="block text-xs font-semibold text-gray-600">Description<textarea rows={2} className={input+' mt-1'} value={item.description||''} onChange={e=>setSpiritualArray('steps',index,'description',e.target.value)}/></label></div>)}</div>

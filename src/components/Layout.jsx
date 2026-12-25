@@ -110,10 +110,15 @@ function Navbar() {
       : item
   );
   const publicNav = configuredNav.filter(item => !['/community', '/members'].includes(item.to));
-  const navItems = publicNav.some(item => item.to === '/appointments')
+  const navItemsBase = publicNav.some(item => item.to === '/appointments')
     ? [...publicNav, { to: '/bursaries', label: 'Bursaries' }]
     : publicNav.flatMap(item => item.to === '/contact'
       ? [{ to: '/bursaries', label: 'Bursaries' }, { to: '/appointments', label: 'Appointments' }, item]
+      : [item]);
+  const navItems = navItemsBase.some(item => item.to === '/spiritual-mentoring')
+    ? navItemsBase
+    : navItemsBase.flatMap(item => item.to === '/appointments'
+      ? [item, { to: '/spiritual-mentoring', label: 'Spiritual Support' }]
       : [item]);
 
   return (
@@ -216,11 +221,11 @@ function Footer() {
         </div>
         <div>
           <h2 className="mb-6 text-[22px] font-bold !text-gold">Quick Links</h2>
-          {links([['/about', 'About Us'], ['/contact', 'Contact Us'], ['/outreach', 'Outreach'], ['/events', 'Upcoming Events'], ['/blog', 'Latest Blog']])}
+          {links([['/about', 'About Us'], ['/contact', 'Contact Us'], ['/outreach', 'Outreach'], ['/events', 'Upcoming Events'], ['/blog', 'Latest Blog'], ['/spiritual-mentoring', 'Spiritual Support']])}
         </div>
         <div>
           <h2 className="mb-6 text-[22px] font-bold !text-gold">Get Involved</h2>
-          {links([['/give', 'Give'], ['/bursaries', 'Bursaries & Scholarships'], ['/volunteer', 'Serve With Us'], ['/ministries', 'Our Ministries'], ['/team', 'Our Leaders']])}
+          {links([['/give', 'Give'], ['/bursaries', 'Bursaries & Scholarships'], ['/volunteer', 'Serve With Us'], ['/ministries', 'Our Ministries'], ['/spiritual-mentoring', 'Prayer & Spiritual Mentoring'], ['/team', 'Our Leaders']])}
         </div>
         <div>
           <h2 className="mb-6 text-[22px] font-bold !text-gold">Newsletter</h2>

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useAsync } from '../hooks/hooks';
+import { getSiteContent } from '../lib/api';
 import { Link } from 'react-router-dom';
 import { FaClock, FaHands, FaGlobe, FaHome, FaWhatsapp, FaPhoneAlt, FaShieldAlt, FaCheckCircle } from 'react-icons/fa';
 import PageHeader from '../components/PageHeader';
@@ -6,7 +8,7 @@ import SectionHeader from '../components/SectionHeader';
 import { sendContact } from '../lib/api';
 import { useDocTitle } from '../hooks/hooks';
 
-const offerings = [
+const defaultOfferings = [
   { icon: FaClock, title: 'Urgent Crisis Alignment Calls', summary: 'Focused 30-minute live audio prayer and urgent discernment.', detail: 'For moments when a decision or difficult season cannot wait. Request a focused live audio session for prayer and spiritual support.' },
   { icon: FaHands, title: 'Critical Season Breakthrough Sessions', summary: 'Deep-dive guided intercession and spiritual strategy.', detail: 'A dedicated session for prayer, reflection and faith-centred guidance while navigating a significant personal or family season.' },
   { icon: FaGlobe, title: 'Executive & Diaspora Watch Retainer', summary: 'Ongoing priority spiritual covering and monthly alignment.', detail: 'A continuing arrangement for executives, families and people in the diaspora who desire regular prayer support and monthly alignment.' },
@@ -14,8 +16,14 @@ const offerings = [
 ];
 
 export default function SpiritualMentoring() {
-  useDocTitle('Guided Live Prayer & Spiritual Mentoring');
-  const [form, setForm] = useState({ name: '', email: '', phone: '', country: '', service: offerings[0].title, details: '' });
+  const { data: siteData } = useAsync(getSiteContent);
+  const content = { ...siteData?.spiritualMentoring };
+  const offerings = (content.services?.length ? content.services : defaultOfferings).map((item,index) => ({ ...item, icon: [FaClock,FaHands,FaGlobe,FaHome][index] || FaHands }));
+  const pageTitle = content.title || 'Guided Live Prayer & Spiritual Mentoring';
+  const phone = content.phone || '+256 700 309 066';
+  const whatsapp = (content.whatsapp || '256700309066').replace(/[^0-9]/g,'');
+  useDocTitle(pageTitle);
+  const [form, setForm] = useState({ name: '', email: '', phone: '', country: '', service: offerings[0]?.title || defaultOfferings[0].title, details: '' });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -47,7 +55,7 @@ export default function SpiritualMentoring() {
   };
 
   return <>
-    <PageHeader title="Guided Live Prayer & Spiritual Mentoring" />
+    <PageHeader title={pageTitle} />
     <section className="relative isolate overflow-hidden bg-ink py-16 text-white sm:py-24">
       <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_right,rgba(201,164,78,.28),transparent_48%),linear-gradient(120deg,#111827,#17152d_65%,#29203a)]" />
       <div className="container-page grid items-center gap-10 lg:grid-cols-[1.15fr_.85fr]">
@@ -95,14 +103,9 @@ export default function SpiritualMentoring() {
       <div className="container-page grid gap-10 lg:grid-cols-2">
         <div>
           <p className="mb-2 font-bold uppercase tracking-widest text-gold">How it works</p>
-          <h2 className="text-3xl font-bold text-navy sm:text-4xl">A simple, personal way to reach our ministry team</h2>
+          <h2 className="text-3xl font-bold text-navy sm:text-4xl">{content.processTitle || "A simple, personal way to reach our ministry team"}</h2>
           <div className="mt-7 space-y-5">
-            {[
-              ['01', 'Choose your service', 'Tell us which kind of prayer or spiritual mentoring support you are seeking.'],
-              ['02', 'Share your request', 'Send your contact details and a brief description. Please share only what you are comfortable sharing.'],
-              ['03', 'We contact you', 'Our team will discuss availability, session arrangements and any applicable fees before confirming.'],
-              ['04', 'Connect live', 'Sessions can be arranged through WhatsApp, Zoom or phone, subject to confirmation.'],
-            ].map(([number, title, text]) => <div key={number} className="flex gap-4"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink font-bold text-gold">{number}</span><div><h3 className="font-bold text-navy">{title}</h3><p className="mt-1 leading-7 text-gray-600">{text}</p></div></div>)}
+            {(content.steps || []).map((step,index) => <div key={index} className="flex gap-4"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink font-bold text-gold">{String(index+1).padStart(2,'0')}</span><div><h3 className="font-bold text-navy">{step.title}</h3><p className="mt-1 leading-7 text-gray-600">{step.description}</p></div></div>)}
           </div>
         </div>
         <div id="make-enquiry" className="scroll-mt-28 rounded-2xl border border-[#e8dfc5] bg-white p-6 shadow-lg sm:p-8">
@@ -130,14 +133,14 @@ export default function SpiritualMentoring() {
         <h2 className="text-2xl font-bold !text-white sm:text-3xl">Need to speak with someone?</h2>
         <p className="mt-2 text-white/75">Contact Tidori Ministries directly for prayer support and service enquiries.</p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <a href="https://wa.me/256700309066" target="_blank" rel="noreferrer" className="btn-custom !border-gold !bg-gold !text-ink"><FaWhatsapp className="mr-2 inline" /> WhatsApp the Ministry</a>
-          <a href="tel:+256700309066" className="inline-flex items-center border border-white/40 px-5 py-3 font-semibold text-white hover:border-gold hover:text-gold"><FaPhoneAlt className="mr-2" /> +256 700 309 066</a>
+          <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noreferrer" className="btn-custom !border-gold !bg-gold !text-ink"><FaWhatsapp className="mr-2 inline" /> WhatsApp the Ministry</a>
+          <a href="tel:+256700309066" className="inline-flex items-center border border-white/40 px-5 py-3 font-semibold text-white hover:border-gold hover:text-gold"><FaPhoneAlt className="mr-2" /> {phone}</a>
           <Link to="/contact" className="inline-flex items-center px-5 py-3 font-semibold text-white hover:text-gold">Contact page →</Link>
         </div>
       </div>
     </section>
     <section className="container-page py-6 text-xs leading-5 text-gray-500">
-      Spiritual mentoring and prayer are forms of ministry support, not emergency, medical, mental-health or other professional services. If you or someone else is in immediate danger, contact the appropriate local emergency service or qualified professional.
+      {content.safetyNote || "Spiritual mentoring and prayer are forms of ministry support, not emergency, medical, mental-health or other professional services. If you or someone else is in immediate danger, contact the appropriate local emergency service or qualified professional."}
     </section>
   </>;
 }

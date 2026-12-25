@@ -156,16 +156,25 @@ export const getWebsiteSearchIndex = async () => {
   pages.forEach(([to,title,description,type]) => add({title,description,type,category:type,to}));
   const mentoring = siteContent?.spiritualMentoring;
   if (mentoring?.enabled !== false && mentoring) {
-    add({ title:mentoring.title || 'Guided Live Prayer & Spiritual Mentoring',
+    const entry = {
+      title:mentoring.title || 'Guided Live Prayer & Spiritual Mentoring',
       description:[mentoring.subtitle,mentoring.introduction,mentoring.contactIntro].filter(Boolean).join(' '),
       content:[...(mentoring.highlights || []),...(mentoring.services || []).flatMap(s=>[s.title,s.summary,s.detail])].join(' '),
-      type:'Spiritual Support',category:'Spiritual Mentoring',to:'/spiritual-mentoring' });
+      type:'Spiritual Support',category:'Spiritual Mentoring',to:'/spiritual-mentoring'
+    };
+    const existing = entries.find(item=>item.to===entry.to && item.type==='Website Page');
+    if (existing) Object.assign(existing, entry);
+    else add(entry);
   }
   const seoPages = siteContent?.seo?.pages || {};
   Object.entries(seoPages).forEach(([path,meta]) => {
     if (!meta?.title || !pages.some(([to])=>to===path)) return;
     const existing = entries.find(entry=>entry.to===path && entry.type!=='Blog & News');
-    if (existing) add({title:meta.title,description:meta.description||'',type:'Website Page',category:'Website Pages',to:path});
+    if (existing) {
+      existing.title = meta.title;
+      if (meta.description) existing.description = meta.description;
+      existing.searchable = [existing.title,existing.description,existing.content,existing.category,existing.type].filter(Boolean).join(' ').replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').toLocaleLowerCase();
+    }
   });
   return entries;
 };

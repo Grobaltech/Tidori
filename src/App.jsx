@@ -27,6 +27,7 @@ import Community from './pages/Community';
 import Notifications from './pages/Notifications';
 import Bursaries from './pages/Bursaries';
 import MfaSecurityPage from './pages/MfaSecurityPage';
+import SpiritualMentoring from './pages/SpiritualMentoring';
 
 const pageSeo = {
   '/': ['Tidori Ministries | Christian Ministry & Community Development in Uganda', 'Tidori Ministries (U) Limited is a Christian organisation in Uganda advancing the Gospel of Jesus Christ through spiritual growth, compassionate service and community development.'],
@@ -41,6 +42,7 @@ const pageSeo = {
   '/volunteer': ['Volunteer Opportunities | Serve with Tidori Ministries Uganda', 'Discover volunteer opportunities and offer your time and skills to support Tidori Ministries and community initiatives in Uganda.'],
   '/contact': ['Contact Tidori Ministries | Uganda', 'Contact Tidori Ministries in Uganda for enquiries, prayer, partnerships, appointments and opportunities to get involved.'],
   '/appointments': ['Request an Appointment | Tidori Ministries Uganda', 'Request an appointment with Tidori Ministries for pastoral support, ministry guidance and other enquiries.'],
+  '/spiritual-mentoring': ['Guided Live Prayer & Spiritual Mentoring | Tidori Ministries Uganda', 'Request guided live prayer, urgent crisis alignment, critical season breakthrough sessions and ongoing spiritual mentoring from Tidori Ministries Uganda. Serving Uganda and the diaspora.'],
 };
 
 function RouteSeo() {
@@ -84,6 +86,7 @@ export default function App() {
         <Route path="/volunteer" element={<Volunteer />} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/appointments" element={<Appointments />} />
+        <Route path="/spiritual-mentoring" element={<SpiritualMentoring />} />
         <Route path="/appointments/book" element={<AppointmentBooking />} />
         <Route path="/meeting/:roomCode" element={<Meeting />} />
         <Route path="/login" element={<Login />} />

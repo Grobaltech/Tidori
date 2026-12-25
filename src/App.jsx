@@ -53,7 +53,7 @@ function RouteSeo() {
   const seoDefaults = cmsSite?.seo || {};
   if (/^\/blog\/[^/]+\/?$/.test(pathname)) return null;
   const privateRoute = /^\/(admin|login|register|profile|members|notifications|meeting|security)(\/|$)/.test(pathname)
-    || pathname === '/appointments/book';
+    || pathname === '/appointments/book' || pathname === '/search';
   const sectionMatch = pathname.match(/^\/about\/([^/]+)\/?$/);
   const [routeTitle, routeDescription] = sectionMatch
     ? [`${sectionMatch[1].replace(/-/g, ' ')} | About Tidori Ministries`, 'Learn more about the mission, work and values of Tidori Ministries.']

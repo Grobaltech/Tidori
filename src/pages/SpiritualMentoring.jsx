@@ -100,7 +100,7 @@ export default function SpiritualMentoring() {
     <section id="our-services" className="py-16 sm:py-20">
       <div className="container-page">
         <SectionHeader kicker={content.servicesKicker || "Spiritual Support"} title={content.servicesTitle || "Find the support that speaks to your season"} />
-        <p className="mx-auto -mt-6 mb-10 max-w-3xl text-center leading-7 text-gray-600">Choose the kind of support you would like to discuss. Our ministry team will contact you to understand your needs, availability and the applicable session or retainer arrangement.</p>
+        <p className="mx-auto -mt-6 mb-10 max-w-3xl text-center leading-7 text-gray-600">{content.servicesIntro || "Choose the kind of support you would like to discuss. Our ministry team will contact you to understand your needs, availability and the applicable session or retainer arrangement."}</p>
         <div className="grid gap-6 md:grid-cols-2">
           {offerings.map(({ icon: Icon, title, summary, detail }, index) => <article key={title} className="group flex h-full flex-col border border-gray-200 bg-white p-6 shadow-sm transition duration-300 hover:-translate-y-1 hover:border-gold hover:shadow-xl sm:p-8">
             <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-[#fbf5e6] text-2xl text-gold transition group-hover:bg-gold group-hover:text-ink"><Icon /></div>

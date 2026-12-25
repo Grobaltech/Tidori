@@ -22,6 +22,7 @@ const routeLabels = {
   volunteer: 'Volunteer',
   contact: 'Contact Us',
   appointments: 'Appointment',
+  'spiritual-mentoring': 'Guided Live Prayer & Spiritual Mentoring',
   appointment: 'Appointments',
   community: 'Tidori Connect',
   profile: 'Profile',

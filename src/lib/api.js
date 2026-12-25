@@ -173,7 +173,7 @@ export const getWebsiteSearchIndex = async () => {
     if (existing) {
       existing.title = meta.title;
       if (meta.description) existing.description = meta.description;
-      existing.searchable = [existing.title,existing.description,existing.content,existing.category,existing.type].filter(Boolean).join(' ').replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').toLocaleLowerCase();
+      existing.searchable = [existing.title,existing.description,existing.content,existing.category,existing.type].filter(Boolean).join(' ').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').toLocaleLowerCase();
     }
   });
   return entries;

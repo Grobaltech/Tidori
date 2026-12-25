@@ -2483,7 +2483,7 @@ async function cloudflareTurnIceServers(env) {
 }
 
 const SEO_ORIGIN = "https://www.tidoriministries.org";
-const SEO_STATIC_PATHS = ["/", "/about", "/outreach", "/events", "/blog", "/ministries", "/team", "/give", "/bursaries", "/volunteer", "/contact", "/appointments"];
+const SEO_STATIC_PATHS = ["/", "/about", "/outreach", "/events", "/blog", "/ministries", "/team", "/give", "/bursaries", "/volunteer", "/contact", "/appointments", "/spiritual-mentoring"];
 
 function xmlEscape(value) {
   return String(value ?? "")

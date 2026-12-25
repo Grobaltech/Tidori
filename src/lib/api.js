@@ -112,7 +112,7 @@ export const getWebsiteSearchIndex = async () => {
   const add = (item) => {
     if (!item?.title || !item?.to) return;
     const text = [item.title, item.description, item.content, item.category, item.type]
-      .filter(Boolean).join(' ').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();
+      .filter(Boolean).join(' ').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
     entries.push({ ...item, searchable: text.toLocaleLowerCase() });
   };
 
@@ -171,7 +171,7 @@ export const getWebsiteSearchIndex = async () => {
 };
 
 export const rankWebsiteSearchResults = (items, query) => {
-  const terms = query.toLocaleLowerCase().trim().split(/\\s+/).filter(Boolean);
+  const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
   return items.map((item) => {
     const title = (item.title || '').toLocaleLowerCase();

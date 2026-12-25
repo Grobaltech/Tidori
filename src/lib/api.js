@@ -128,7 +128,7 @@ export const getWebsiteSearchIndex = async () => {
   ministries.forEach((item) => add({
     title: item.title, description: item.description || item.text,
     content: item.text, type: 'Ministry', category: 'Ministries',
-    to: item.page_url || '/ministries'
+    to: item.page_url?.startsWith('/') ? item.page_url : '/ministries'
   }));
   outreach.forEach((item) => add({
     title: item.title, description: item.summary || item.description,

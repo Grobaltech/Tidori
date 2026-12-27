@@ -131,8 +131,11 @@ function Navbar() {
   return (
     <header className={`sticky top-0 z-50 bg-ink transition-shadow ${y > 0 ? 'shadow-lg shadow-black/30' : ''}`}>
       <div className="mx-auto flex max-w-wide items-center justify-between gap-3 px-4 py-3">
-        <Link to="/" aria-label="Tidori Ministries home" className="flex shrink-0 items-center">
-          <img src={activeSite.logoUrl || "/img/grok_1793864104245.jpg"} alt={activeSite.name || "Tidori Ministries"} className="h-14 w-auto max-w-[190px] object-contain sm:h-16" />
+        <Link to="/" aria-label="Tidori Ministries home" className="flex shrink-0 items-center gap-2.5">
+          <img src={activeSite.logoUrl || "/img/grok_1793864104245.jpg"} alt="" aria-hidden="true" className="h-11 w-auto max-w-[150px] object-contain sm:h-12" />
+          <span className="whitespace-nowrap text-base font-bold leading-tight tracking-wide text-white sm:text-lg">
+            Tidori <span className="text-gold">Ministries</span>
+          </span>
         </Link>
         <nav className={`${open ? 'block' : 'hidden'} absolute left-0 top-full z-50 w-full bg-ink px-4 pb-4 lg:static lg:block lg:w-auto lg:min-w-0 lg:flex-1 lg:p-0`}>
           <ul className="flex flex-col lg:flex-row lg:items-center lg:justify-end lg:gap-0">

@@ -91,7 +91,7 @@ function Navbar() {
   };
 
   const link = ({ isActive }) =>
-    `block border-l-2 px-4 py-2 transition-colors hover:border-gold hover:bg-gold/10 hover:text-gold ${isActive ? 'border-gold bg-gold/15 !text-gold font-semibold' : 'border-transparent text-white'}`;
+    `block whitespace-nowrap border-l-2 px-4 py-2 text-sm transition-colors hover:border-gold hover:bg-gold/10 hover:text-gold ${isActive ? 'border-gold bg-gold/15 !text-gold font-semibold' : 'border-transparent text-white'}`;
 
   const aboutMenu = [
     { to: '/about', label: 'Overview' },
@@ -110,36 +110,43 @@ function Navbar() {
       : item
   );
   const publicNav = configuredNav.filter(item => !['/community', '/members'].includes(item.to));
-  const navItemsBase = publicNav.some(item => item.to === '/appointments')
-    ? [...publicNav, { to: '/bursaries', label: 'Bursaries' }]
-    : publicNav.flatMap(item => item.to === '/contact'
-      ? [{ to: '/bursaries', label: 'Bursaries' }, { to: '/appointments', label: 'Appointments' }, item]
-      : [item]);
-  const navItems = navItemsBase.some(item => item.to === '/spiritual-mentoring')
-    ? navItemsBase
-    : navItemsBase.flatMap(item => item.to === '/appointments'
-      ? [item, { to: '/spiritual-mentoring', label: 'Spiritual Support' }]
-      : [item]);
+  const serviceRoutes = [
+    { to: '/appointments', label: 'Appointments' },
+    { to: '/spiritual-mentoring', label: 'Spiritual Support' },
+    { to: '/bursaries', label: 'Bursaries' },
+  ];
+  const servicesChildren = [
+    ...serviceRoutes.filter(service => !publicNav.some(item => item.to === service.to)),
+    ...serviceRoutes.filter(service => publicNav.some(item => item.to === service.to))
+  ];
+  const navItems = [
+    ...publicNav.filter(item => !serviceRoutes.some(service => service.to === item.to))
+  ];
+  const contactIndex = navItems.findIndex(item => item.to === '/contact');
+  navItems.splice(contactIndex >= 0 ? contactIndex : navItems.length, 0, {
+    label: 'Services',
+    children: servicesChildren
+  });
 
   return (
     <header className={`sticky top-0 z-50 bg-ink transition-shadow ${y > 0 ? 'shadow-lg shadow-black/30' : ''}`}>
-      <div className="mx-auto flex max-w-wide items-center justify-between px-4 py-3">
-        <Link to="/" aria-label="Tidori Ministries home" className="flex items-center">
+      <div className="mx-auto flex max-w-wide items-center justify-between gap-3 px-4 py-3">
+        <Link to="/" aria-label="Tidori Ministries home" className="flex shrink-0 items-center">
           <img src={activeSite.logoUrl || "/img/grok_1793864104245.jpg"} alt={activeSite.name || "Tidori Ministries"} className="h-14 w-auto max-w-[190px] object-contain sm:h-16" />
         </Link>
-        <nav className={`${open ? 'block' : 'hidden'} absolute left-0 top-full w-full bg-ink px-4 pb-4 lg:static lg:block lg:w-auto lg:p-0`}>
-          <ul className="flex flex-col lg:flex-row lg:items-center">
+        <nav className={`${open ? 'block' : 'hidden'} absolute left-0 top-full z-50 w-full bg-ink px-4 pb-4 lg:static lg:block lg:w-auto lg:min-w-0 lg:flex-1 lg:p-0`}>
+          <ul className="flex flex-col lg:flex-row lg:items-center lg:justify-end lg:gap-0">
             {navItems.map((item) =>
               item.children ? (
                 <li key={item.label} className="group relative">
                   <button
                     aria-expanded={sub}
-                    className={`flex w-full items-center border-b-2 px-4 py-2 transition-colors hover:border-gold hover:text-gold ${item.children.some(child => pathname === child.to || pathname.startsWith(child.to + '/')) ? 'border-gold bg-gold/10 !text-gold font-semibold' : 'border-transparent text-white'}`}
+                    className={`flex w-full items-center whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors hover:border-gold hover:text-gold ${item.children.some(child => pathname === child.to || pathname.startsWith(child.to + '/')) ? 'border-gold bg-gold/10 !text-gold font-semibold' : 'border-transparent text-white'}`}
                     onClick={() => setSub(!sub)}
                   >
                     {item.label} <FaChevronDown className="ml-2 text-xs" />
                   </button>
-                  <ul className={`${sub ? 'block' : 'hidden'} lg:absolute lg:left-0 lg:top-full lg:hidden lg:min-w-[220px] lg:bg-ink lg:group-hover:block lg:shadow-lg`}>
+                  <ul className={`${sub ? 'block' : 'hidden'} lg:absolute lg:left-0 lg:top-full lg:z-[55] lg:hidden lg:min-w-[220px] lg:rounded-b lg:border lg:border-white/10 lg:bg-ink lg:group-hover:block lg:group-focus-within:block lg:shadow-lg`}>
                     {item.children.map((c) => (
                       <li key={c.to}><NavLink to={c.to} className={link}>{c.label}</NavLink></li>
                     ))}
